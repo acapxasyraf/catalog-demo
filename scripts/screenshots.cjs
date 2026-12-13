@@ -314,8 +314,8 @@ async function makeImage(browser, svgUrl, size, file) {
     await shot(a, 'desktop', '21-admin-import-done');
     const p1 = await a.request.get(BASE + '/p/tidal-glaze-espresso-cup');
     const h1 = await p1.text();
-    assert(p1.ok() && h1.includes('data-value="Ink"') && /RM\s65\.00/.test(h1), 'Imported product has its options and price');
-    assert((await (await a.request.get(BASE + '/p/crackle-tall-vase')).text()).match(/RM\s399\.00/), 'Imported update changed the price');
+    assert(p1.ok() && h1.includes('data-value="Ink"') && /RM\s65(?!\.)/.test(h1), 'Imported product has its options and price');
+    assert((await (await a.request.get(BASE + '/p/crackle-tall-vase')).text()).match(/RM\s399(?![.\d])/), 'Imported update changed the price');
     assert((await (await a.request.get(BASE + '/products?category=wall-decor')).text()).includes('Driftwood wall hook'), 'Import created the new category');
   }
 
@@ -330,7 +330,7 @@ async function makeImage(browser, svgUrl, size, file) {
   const pub = await desktop.newPage();
   await pub.goto(BASE + '/products?q=rattan pendant', { waitUntil: 'networkidle' });
   assert((await pub.textContent('.grid')).includes('Harbour rattan pendant lamp'), 'New product appears in search');
-  assert(/From RM\s729\.00/.test(await pub.textContent('.grid')), 'Card shows the lowest option price in ringgit ("From RM 729.00")');
+  assert(/From RM\s729(?![.\d])/.test(await pub.textContent('.grid')), 'Card shows the lowest option price in ringgit ("From RM 729"; whole amounts drop .00)');
   await pub.click('text=Harbour rattan pendant lamp');
   await pub.waitForLoadState('networkidle');
   assert((await pub.locator('.opt-btn').count()) === 2, 'Product page shows the two shade sizes');

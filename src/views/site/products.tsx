@@ -1,6 +1,6 @@
 import type { Category, ProductRow, Settings } from '../../lib/types';
 import { SORTS } from '../../lib/products';
-import { currencySymbol } from '../../lib/util';
+import { countProducts, currencySymbol } from '../../lib/util';
 import { IconSearch } from '../icons';
 import { Pagination, ProductGrid } from './components';
 import { Layout } from './layout';
@@ -53,7 +53,7 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
             {result.total === 0
               ? 'No products match'
               : result.total <= result.pageSize
-                ? `${result.total} ${result.total === 1 ? 'product' : 'products'}`
+                ? countProducts(result.total)
                 : `Showing ${from}–${to} of ${result.total} products`}
           </p>
         </header>

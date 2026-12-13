@@ -2,6 +2,13 @@
 
 Template releases. Stores see their version on the admin Account page.
 
+## 1.1.1
+
+- Whole prices drop the decimals: RM 235,000 instead of RM 235,000.00. Prices with sen keep
+  them (RM 48.90).
+- Small catalogs look right: with one or two featured products the home page shows one wide
+  photo or two side by side, and counts read “1 product” instead of “1 products”.
+
 ## 1.1.0
 
 - Ringgit by default: new stores use MYR (shown as RM) and Malaysian number format. A new

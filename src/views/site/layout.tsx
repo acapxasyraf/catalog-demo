@@ -4,7 +4,7 @@ import type { Settings } from '../../lib/types';
 import { contactLinks, mediaUrl, onColor, shareImage } from '../../lib/util';
 import { IconDownload, IconGrid, IconHome, IconSearch, IconStore, contactIcon } from '../icons';
 
-export const ASSET_VERSION = '8';
+export const ASSET_VERSION = '9';
 
 export function Monogram({ s, size = 40 }: { s: Settings; size?: number }) {
   if (s.logoKey) return <img class="brand-logo" src={mediaUrl(s.logoKey)} alt="" width={size} height={size} />;
