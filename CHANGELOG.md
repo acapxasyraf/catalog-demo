@@ -15,6 +15,8 @@ Template releases. Stores see their version on the admin Account page.
 - First admin account needs the SETUP_TOKEN secret.
 - Template updates: deploy script with per-store settings outside `wrangler.jsonc`, a deploy
   workflow, and a weekly workflow that opens a pull request with template changes.
+- Optional `CUSTOM_DOMAIN` per store: deploys attach the domain, and the workers.dev address
+  redirects to it.
 - Migration: `0002_variants_enquiries_search.sql`.
 
 ## 1.0.0

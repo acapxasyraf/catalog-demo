@@ -74,7 +74,7 @@ any address other than localhost. Once the account exists the token is no longer
 **Store settings** to fill in the store's details, or run `npm run db:seed:remote` first to try the
 demo data.
 
-To use your own domain, add it under the Worker's **Settings → Domains & Routes** in the Cloudflare dashboard.
+To use your own domain, set `CUSTOM_DOMAIN` (for example `shop.example.my`) in `store.config.json` or as a GitHub variable. The domain must be on Cloudflare in the same account. Deploys attach it, and the workers.dev address redirects to it.
 
 ## Currency and phone numbers
 

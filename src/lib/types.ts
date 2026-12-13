@@ -5,6 +5,8 @@ export type Env = {
   PAGE_SIZE: string;
   /** One-time secret required to create the first admin account on a deployed site. */
   SETUP_TOKEN?: string;
+  /** The store's own domain (set by scripts/deploy.mjs from CUSTOM_DOMAIN). workers.dev requests redirect here. */
+  PUBLIC_HOST?: string;
 };
 
 export type ContactMethod = 'whatsapp' | 'call' | 'sms' | 'email';
