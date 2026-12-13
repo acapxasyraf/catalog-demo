@@ -1,5 +1,6 @@
 import type { Category, ProductRow, Settings } from '../../lib/types';
 import { SORTS } from '../../lib/products';
+import { currencySymbol } from '../../lib/util';
 import { IconSearch } from '../icons';
 import { Pagination, ProductGrid } from './components';
 import { Layout } from './layout';
@@ -83,7 +84,7 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
             </summary>
             <div class="filters-body">
               <fieldset class="price-range">
-                <legend>Price ({s.currency})</legend>
+                <legend>Price ({currencySymbol(s)})</legend>
                 <label><span class="sr-only">Minimum price</span><input type="number" name="min" min="0" step="any" inputmode="decimal" placeholder="Min" value={filters.min} /></label>
                 <span aria-hidden="true">to</span>
                 <label><span class="sr-only">Maximum price</span><input type="number" name="max" min="0" step="any" inputmode="decimal" placeholder="Max" value={filters.max} /></label>

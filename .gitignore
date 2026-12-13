@@ -3,3 +3,7 @@ node_modules
 .dev.vars
 screenshots/*.tmp
 seed.sql
+store.config.json
+wrangler.deploy.json
+template-update.md
+issue.md

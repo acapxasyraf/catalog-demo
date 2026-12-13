@@ -1,0 +1,22 @@
+# Changelog
+
+Template releases. Stores see their version on the admin Account page.
+
+## 1.1.0
+
+- Ringgit by default: new stores use MYR (shown as RM) and Malaysian number format. A new
+  “Country calling code” setting (default 60) turns local numbers such as 012-345 6789 into
+  +60 12-345 6789 for WhatsApp, call and SMS links.
+- Product options (size, colour…) with their own price, stock, code and photo.
+- CSV export, template and import with preview; bulk edits on the product list.
+- Contact-button tap counts and a 30-day enquiries chart on the dashboard.
+- Search: plurals and word stems, spelling correction, price and stock filters.
+- robots.txt, sitemaps, link-preview images, canonical links.
+- First admin account needs the SETUP_TOKEN secret.
+- Template updates: deploy script with per-store settings outside `wrangler.jsonc`, a deploy
+  workflow, and a weekly workflow that opens a pull request with template changes.
+- Migration: `0002_variants_enquiries_search.sql`.
+
+## 1.0.0
+
+- First release: catalog, search, product pages with contact buttons, seller page, admin, PWA.

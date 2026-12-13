@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+// Deploys this store: applies new database migrations, then deploys the Worker.
+//
+// wrangler.jsonc belongs to the template and holds placeholder names and ids. This store's own
+// values come from environment variables (set as GitHub repository variables for automatic
+// deploys) or from store.config.json (git-ignored, for deploying from your own computer).
+// Keeping them out of wrangler.jsonc means template updates never conflict with them.
+//
+//   node scripts/deploy.mjs            apply migrations and deploy
+//   node scripts/deploy.mjs --dry-run  build only, show the config that would be used
+//   node scripts/deploy.mjs --config-only  only write wrangler.deploy.json (for other wrangler commands)
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+
+const dryRun = process.argv.includes('--dry-run');
+const configOnly = process.argv.includes('--config-only');
+const file = existsSync('store.config.json') ? JSON.parse(readFileSync('store.config.json', 'utf8')) : {};
+const pick = (key) => (process.env[key] || file[key] || '').trim();
+const store = {
+  WORKER_NAME: pick('WORKER_NAME'),
+  D1_DATABASE_NAME: pick('D1_DATABASE_NAME'),
+  D1_DATABASE_ID: pick('D1_DATABASE_ID'),
+  R2_BUCKET: pick('R2_BUCKET'),
+};
+const missing = Object.entries(store).filter(([, v]) => !v).map(([k]) => k);
+if (missing.length && !dryRun) {
+  console.error(`Missing ${missing.join(', ')}.\nSet them as environment variables or in store.config.json (see store.config.example.json).`);
+  process.exit(1);
+}
+
+/** Removes // and /* *\/ comments and trailing commas, leaving strings alone. */
+function parseJsonc(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      out += '\n';
+    } else if (c === '/' && text[i + 1] === '*') {
+      i = text.indexOf('*/', i + 2) + 1;
+    } else out += c;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+
+const cfg = parseJsonc(readFileSync('wrangler.jsonc', 'utf8'));
+if (store.WORKER_NAME) cfg.name = store.WORKER_NAME;
+const db = cfg.d1_databases.find((d) => d.binding === 'DB');
+if (store.D1_DATABASE_NAME) db.database_name = store.D1_DATABASE_NAME;
+if (store.D1_DATABASE_ID) db.database_id = store.D1_DATABASE_ID;
+const media = cfg.r2_buckets.find((b) => b.binding === 'MEDIA');
+if (store.R2_BUCKET) media.bucket_name = store.R2_BUCKET;
+delete cfg.$schema;
+
+// Written next to wrangler.jsonc so relative paths (src/, public/, migrations/) still resolve.
+const out = 'wrangler.deploy.json';
+writeFileSync(out, JSON.stringify(cfg, null, 2) + '\n');
+console.log(`Store: worker "${cfg.name}", database "${db.database_name}" (${db.database_id}), bucket "${media.bucket_name}"`);
+
+const wrangler = (...args) => execFileSync('npx', ['wrangler', ...args, '--config', out], { stdio: 'inherit' });
+if (configOnly) {
+  // done
+} else if (dryRun) {
+  wrangler('deploy', '--dry-run', '--outdir', '.wrangler/dry-run');
+} else {
+  // Only migrations this database has not run yet are applied, so this is safe on every deploy.
+  wrangler('d1', 'migrations', 'apply', 'DB', '--remote');
+  wrangler('deploy');
+}

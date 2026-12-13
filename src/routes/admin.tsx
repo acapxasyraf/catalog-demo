@@ -605,6 +605,7 @@ admin.post('/settings', async (c) => {
     themeColor: isHexColor(str('themeColor')) ? str('themeColor').toUpperCase() : prev.themeColor,
     currency: /^[A-Za-z]{3}$/.test(str('currency')) ? str('currency').toUpperCase() : prev.currency,
     locale: str('locale', 10) || prev.locale,
+    countryCode: /^\d{1,4}$/.test(str('countryCode')) ? str('countryCode') : prev.countryCode,
   };
   try {
     if (body.remove_logo) {

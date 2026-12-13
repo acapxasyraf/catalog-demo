@@ -1,0 +1,6 @@
+{
+  "WORKER_NAME": "my-store",
+  "D1_DATABASE_NAME": "my-store-db",
+  "D1_DATABASE_ID": "paste the id printed by: npx wrangler d1 create my-store-db",
+  "R2_BUCKET": "my-store-media"
+}

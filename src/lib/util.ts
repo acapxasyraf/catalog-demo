@@ -13,7 +13,7 @@ export function slugify(s: string): string {
 export function formatPrice(cents: number | null | undefined, s: Pick<Settings, 'currency' | 'locale'>): string {
   if (cents === null || cents === undefined) return 'Price on request';
   try {
-    return new Intl.NumberFormat(s.locale || 'en-US', { style: 'currency', currency: s.currency || 'USD' }).format(cents / 100);
+    return new Intl.NumberFormat(s.locale || 'en-MY', { style: 'currency', currency: s.currency || 'MYR' }).format(cents / 100);
   } catch {
     return `${s.currency} ${(cents / 100).toFixed(2)}`;
   }
@@ -64,7 +64,29 @@ export function fillTemplate(tpl: string, vars: Record<string, string>) {
   return tpl.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 }
 
-const digits = (s: string) => s.replace(/[^\d+]/g, '');
+/**
+ * International form of a phone number, digits only, without "+".
+ * "012-345 6789" with country code 60 becomes "60123456789"; "+60 12…" and "0060 12…" are kept as they are.
+ */
+export function intlNumber(raw: string, countryCode = '60'): string {
+  const t = raw.trim();
+  const d = t.replace(/\D/g, '');
+  if (!d) return '';
+  if (t.startsWith('+')) return d;
+  if (d.startsWith('00')) return d.slice(2);
+  const cc = countryCode.replace(/\D/g, '');
+  if (d.startsWith('0') && cc) return cc + d.slice(1);
+  return d;
+}
+
+/** The currency's symbol in the store's number format, e.g. "RM" for MYR. */
+export function currencySymbol(s: Pick<Settings, 'currency' | 'locale'>): string {
+  try {
+    return new Intl.NumberFormat(s.locale || 'en-MY', { style: 'currency', currency: s.currency || 'MYR' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? s.currency;
+  } catch {
+    return s.currency;
+  }
+}
 
 /**
  * Builds the contact links for a product (or for the store when no product is given).
@@ -86,14 +108,14 @@ export function contactLinks(s: Settings, product?: { title: string; price: stri
       method: 'whatsapp',
       label: 'WhatsApp',
       hint: 'Opens a chat with the product link',
-      href: `https://wa.me/${digits(s.whatsapp).replace(/^\+/, '')}?text=${encodeURIComponent(message)}`,
+      href: `https://wa.me/${intlNumber(s.whatsapp, s.countryCode)}?text=${encodeURIComponent(message)}`,
     });
   }
   if (m.call && s.phone) {
-    out.push({ method: 'call', label: 'Call', hint: s.phone, href: `tel:${digits(s.phone)}` });
+    out.push({ method: 'call', label: 'Call', hint: s.phone, href: `tel:+${intlNumber(s.phone, s.countryCode)}` });
   }
   if (m.sms && s.phone) {
-    out.push({ method: 'sms', label: 'SMS', hint: 'Text message with the product link', href: `sms:${digits(s.phone)}?&body=${encodeURIComponent(message)}` });
+    out.push({ method: 'sms', label: 'SMS', hint: 'Text message with the product link', href: `sms:+${intlNumber(s.phone, s.countryCode)}?&body=${encodeURIComponent(message)}` });
   }
   if (m.email && s.email) {
     const subject = product ? `Enquiry: ${product.title}` : `Enquiry for ${s.storeName}`;

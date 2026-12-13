@@ -11,34 +11,36 @@ const settings = {
   heroTitle: 'Homeware made slowly, by hand',
   heroText: 'Ceramics, lighting, baskets and textiles from twelve small workshops. Find something you like and message us. We usually reply within a few hours.',
   about:
-    'Teak & Tide started in 2018 as a weekend market stall selling bowls from two potters we had met on a trip up the coast. Today we work with twelve small workshops: potters, weavers, a lamp maker and a candle studio.\n\nEverything in the catalog is made in small batches, so colours and sizes vary a little from piece to piece. If you want to see more photos, check a measurement or ask about a bigger order, message us directly. We are happy to send a video of the exact piece you will receive.\n\nWe ship nationwide and offer pickup from our studio by appointment.',
+    'Teak & Tide started in 2018 as a weekend market stall selling bowls from two potters we had met on a trip up the coast. Today we work with twelve small workshops: potters, weavers, a lamp maker and a candle studio.\n\nEverything in the catalog is made in small batches, so colours and sizes vary a little from piece to piece. If you want to see more photos, check a measurement or ask about a bigger order, message us directly. We are happy to send a video of the exact piece you will receive.\n\nWe ship across Malaysia and offer pickup from our studio by appointment.',
   ownerName: 'Nadia Rahman',
   ownerRole: 'Founder',
   since: '2018',
   address: 'Unit 4, Harbour Lane Studios, Portside',
   hours: 'Mon–Fri 10:00–18:00\nSat 10:00–14:00\nSun closed',
   mapUrl: 'https://maps.google.com/?q=Harbour+Lane+Studios',
-  phone: '+1 555 0142 778',
-  whatsapp: '+1 555 0142 778',
+  // Local Malaysian format on purpose: the store adds +60 for links. 03-0… is not a real subscriber number.
+  phone: '03-0000 4178',
+  whatsapp: '03-0000 4178',
   email: 'hello@teakandtide.example',
   contactMethods: { whatsapp: true, call: true, sms: true, email: true },
   messageTemplate: "Hi {store}, I'm interested in {product} ({price}). Is it available? {link}",
   socials: { instagram: 'https://instagram.com/', facebook: '', tiktok: '', website: '' },
   themeColor: '#2E6A57',
-  currency: 'USD',
-  locale: 'en-US',
+  currency: 'MYR',
+  locale: 'en-MY',
+  countryCode: '60',
   logoKey: '',
   icon192Key: '',
   icon512Key: '',
 };
 
 const cats = [
-  { name: 'Ceramics', slug: 'ceramics', nouns: [['bud vase', 'vase'], ['bottle vase', 'vase'], ['tall vase', 'vase'], ['serving bowl', 'bowl'], ['fruit bowl', 'bowl'], ['planter', 'bowl'], ['jug', 'vase']], price: [18, 140], mats: ['Stoneware', 'Porcelain', 'Terracotta', 'Earthenware'] },
-  { name: 'Lighting', slug: 'lighting', nouns: [['table lamp', 'lamp'], ['floor lamp', 'lamp'], ['bedside lamp', 'lamp'], ['desk lamp', 'lamp']], price: [65, 320], mats: ['Linen and oak', 'Rattan and brass', 'Paper and ash', 'Cotton and walnut'] },
-  { name: 'Baskets & storage', slug: 'baskets-storage', nouns: [['storage basket', 'basket'], ['laundry basket', 'basket'], ['market basket', 'basket'], ['plant basket', 'basket']], price: [22, 95], mats: ['Seagrass', 'Rattan', 'Pandan leaf', 'Water hyacinth'] },
-  { name: 'Textiles', slug: 'textiles', nouns: [['cushion cover', 'cushion'], ['floor cushion', 'cushion'], ['throw', 'cushion'], ['table runner', 'cushion']], price: [24, 160], mats: ['Washed linen', 'Handwoven cotton', 'Wool blend', 'Batik cotton'] },
-  { name: 'Kitchen & dining', slug: 'kitchen-dining', nouns: [['dinner plate', 'plate'], ['side plate', 'plate'], ['coffee mug', 'mug'], ['tea cup', 'mug'], ['noodle bowl', 'bowl'], ['cereal bowl', 'bowl']], price: [12, 64], mats: ['Stoneware', 'Porcelain', 'Speckled clay'] },
-  { name: 'Candles & scent', slug: 'candles-scent', nouns: [['pillar candle', 'candle'], ['jar candle', 'candle'], ['taper candle set', 'candle'], ['travel candle', 'candle']], price: [14, 58], mats: ['Soy wax', 'Beeswax', 'Coconut wax'] },
+  { name: 'Ceramics', slug: 'ceramics', nouns: [['bud vase', 'vase'], ['bottle vase', 'vase'], ['tall vase', 'vase'], ['serving bowl', 'bowl'], ['fruit bowl', 'bowl'], ['planter', 'bowl'], ['jug', 'vase']], price: [69, 559], mats: ['Stoneware', 'Porcelain', 'Terracotta', 'Earthenware'] },
+  { name: 'Lighting', slug: 'lighting', nouns: [['table lamp', 'lamp'], ['floor lamp', 'lamp'], ['bedside lamp', 'lamp'], ['desk lamp', 'lamp']], price: [259, 1290], mats: ['Linen and oak', 'Rattan and brass', 'Paper and ash', 'Cotton and walnut'] },
+  { name: 'Baskets & storage', slug: 'baskets-storage', nouns: [['storage basket', 'basket'], ['laundry basket', 'basket'], ['market basket', 'basket'], ['plant basket', 'basket']], price: [89, 389], mats: ['Seagrass', 'Rattan', 'Pandan leaf', 'Water hyacinth'] },
+  { name: 'Textiles', slug: 'textiles', nouns: [['cushion cover', 'cushion'], ['floor cushion', 'cushion'], ['throw', 'cushion'], ['table runner', 'cushion']], price: [99, 639], mats: ['Washed linen', 'Handwoven cotton', 'Wool blend', 'Batik cotton'] },
+  { name: 'Kitchen & dining', slug: 'kitchen-dining', nouns: [['dinner plate', 'plate'], ['side plate', 'plate'], ['coffee mug', 'mug'], ['tea cup', 'mug'], ['noodle bowl', 'bowl'], ['cereal bowl', 'bowl']], price: [45, 259], mats: ['Stoneware', 'Porcelain', 'Speckled clay'] },
+  { name: 'Candles & scent', slug: 'candles-scent', nouns: [['pillar candle', 'candle'], ['jar candle', 'candle'], ['taper candle set', 'candle'], ['travel candle', 'candle']], price: [55, 229], mats: ['Soy wax', 'Beeswax', 'Coconut wax'] },
 ];
 const adjectives = ['Speckled', 'Ridged', 'Ash-glazed', 'Matte', 'Celadon', 'Crackle', 'Hand-thrown', 'Sandstone', 'Pebble', 'Tidewater', 'Moss', 'Salt', 'Dune', 'Harbour', 'Amber', 'Inkwell', 'Rainy', 'Copper', 'Chalk', 'Kelp', 'Driftwood', 'Juniper', 'Fig', 'Clay', 'Indigo', 'Saffron'];
 // Who makes what: each category draws from workshops that plausibly make it.
@@ -73,8 +75,8 @@ while (id < TARGET) {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const mat = pick(c.mats);
   const ws = pick(workshops[c.slug]);
-  const priceDollars = Math.round(c.price[0] + R() * (c.price[1] - c.price[0]));
-  const price = id % 29 === 0 ? null : priceDollars * 100 + (R() < 0.5 ? 0 : 50);
+  const priceWhole = Math.round(c.price[0] + R() * (c.price[1] - c.price[0]));
+  const price = id % 29 === 0 ? null : priceWhole * 100 + (R() < 0.5 ? 0 : 90); // RM 129.00 or RM 129.90
   const compare = price && R() < 0.12 ? Math.round(price * 1.25 / 100) * 100 : null;
   const availability = R() < 0.08 ? 'out_of_stock' : R() < 0.12 ? 'low_stock' : R() < 0.06 ? 'preorder' : 'in_stock';
   const featured = R() < 0.07 ? 1 : 0;
@@ -90,7 +92,7 @@ while (id < TARGET) {
   const base = price;
   if (kind === 'cushion' && noun === 'cushion cover' && base) {
     opt1 = 'Size'; opt2 = 'Colour';
-    const sizes = [['45 × 45 cm', 0], ['50 × 50 cm', 600], ['60 × 60 cm', 1400]];
+    const sizes = [['45 × 45 cm', 0], ['50 × 50 cm', 2000], ['60 × 60 cm', 5000]];
     const colours = R() < 0.5 ? ['Sand', 'Ink', 'Moss'] : ['Oat', 'Rust'];
     for (const [sz, extra] of sizes) for (const col of colours) variants.push({ o1: sz, o2: col, price: base + extra, sku: `${sku}-${sz.slice(0, 2)}${col.slice(0, 2).toUpperCase()}` });
   } else if (kind === 'mug' && base) {
@@ -98,7 +100,7 @@ while (id < TARGET) {
     for (const g of ['Speckled white', 'Celadon', 'Ink blue', 'Rust']) variants.push({ o1: g, o2: '', price: null, sku: `${sku}-${g.slice(0, 2).toUpperCase()}` });
   } else if (kind === 'candle' && noun !== 'taper candle set' && base) {
     opt1 = 'Size';
-    [['Small, 25 hours', 0], ['Medium, 45 hours', 800], ['Large, 70 hours', 1600]].forEach(([sz, extra]) => variants.push({ o1: sz, o2: '', price: base + extra, sku: `${sku}-${sz[0]}` }));
+    [['Small, 25 hours', 0], ['Medium, 45 hours', 3000], ['Large, 70 hours', 6000]].forEach(([sz, extra]) => variants.push({ o1: sz, o2: '', price: base + extra, sku: `${sku}-${sz[0]}` }));
   }
   const RANK = { in_stock: 0, low_stock: 1, preorder: 2, out_of_stock: 3 };
   variants.forEach((v) => (v.avail = R() < 0.15 ? 'out_of_stock' : R() < 0.15 ? 'low_stock' : 'in_stock'));

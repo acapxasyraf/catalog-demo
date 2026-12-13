@@ -1,10 +1,11 @@
 import type { EnquiryStats } from '../../lib/enquiries';
 import { ADMIN_SORTS } from '../../lib/products';
 import type { Category, ProductImage, ProductRow, Settings, Variant } from '../../lib/types';
-import { AVAILABILITY, formatPriceRange, mediaUrl, parseSpecs } from '../../lib/util';
+import { AVAILABILITY, currencySymbol, formatPriceRange, mediaUrl, parseSpecs } from '../../lib/util';
 import { IconDownload, IconExternal, IconPlus, IconSearch, IconTrash, IconUpload, contactIcon } from '../icons';
 import { Pagination } from '../site/components';
 import { AdminLayout } from './layout';
+import { TEMPLATE_VERSION } from '../../version';
 
 type DashStats = { total: number; published: number; drafts: number; out_of_stock: number; no_photo: number };
 
@@ -409,7 +410,7 @@ export function ProductForm({ s, p, images, variants, categories, enquiries, err
             <h2>Price and stock</h2>
             <div class="field-row">
               <label class="field">
-                <span>Price ({s.currency})</span>
+                <span>Price ({currencySymbol(s)})</span>
                 <input name="price" inputmode="decimal" value={money(p?.price_cents)} placeholder="Empty = on request" />
               </label>
               <label class="field">
@@ -587,7 +588,13 @@ export function SettingsPage({ s, notice, error }: { s: Settings; notice?: strin
           <label class="field"><span>Address</span><input name="address" value={s.address} /></label>
           <label class="field"><span>Opening hours</span><textarea name="hours" rows={3}>{s.hours}</textarea></label>
           <div class="field-row">
-            <label class="field"><span>Currency code</span><input name="currency" value={s.currency} maxlength={3} pattern="[A-Za-z]{3}" placeholder="USD" /></label>
+            <label class="field"><span>Currency</span>
+              <input name="currency" value={s.currency} maxlength={3} pattern="[A-Za-z]{3}" placeholder="MYR" list="currencies" />
+              <datalist id="currencies">
+                {[['MYR', 'Malaysian ringgit (RM)'], ['SGD', 'Singapore dollar'], ['BND', 'Brunei dollar'], ['IDR', 'Indonesian rupiah'], ['THB', 'Thai baht'], ['USD', 'US dollar']].map(([v, l]) => <option value={v}>{l}</option>)}
+              </datalist>
+              <small class="muted">Three-letter code, e.g. MYR for ringgit (shown as RM).</small>
+            </label>
             <label class="field"><span>Number format</span>
               <select name="locale">
                 {[['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-MY', 'English (Malaysia)'], ['ms-MY', 'Bahasa Melayu'], ['id-ID', 'Bahasa Indonesia'], ['en-SG', 'English (Singapore)'], ['en-AU', 'English (Australia)'], ['de-DE', 'Deutsch'], ['fr-FR', 'Français']].map(([v, l]) => (
@@ -601,10 +608,14 @@ export function SettingsPage({ s, notice, error }: { s: Settings; notice?: strin
         <section class="panel" id="contact">
           <h2>Contact</h2>
           <div class="field-row">
-            <label class="field"><span>WhatsApp number</span><input name="whatsapp" type="tel" value={s.whatsapp} placeholder="+60 12 345 6789" /><small class="muted">Include the country code.</small></label>
+            <label class="field"><span>WhatsApp number</span><input name="whatsapp" type="tel" value={s.whatsapp} placeholder="012-345 6789" /></label>
             <label class="field"><span>Phone (calls and SMS)</span><input name="phone" type="tel" value={s.phone} /></label>
           </div>
-          <label class="field"><span>Email</span><input name="email" type="email" value={s.email} /></label>
+          <div class="field-row">
+            <label class="field"><span>Email</span><input name="email" type="email" value={s.email} /></label>
+            <label class="field"><span>Country calling code</span><input name="countryCode" inputmode="numeric" value={s.countryCode} maxlength={4} pattern="[0-9]{1,4}" placeholder="60" />
+              <small class="muted">Added to numbers that start with 0, so 012-345 6789 opens WhatsApp as +60 12-345 6789. 60 is Malaysia.</small></label>
+          </div>
           <fieldset class="field">
             <legend>How customers can contact you from a product</legend>
             <div class="method-grid">
@@ -659,6 +670,7 @@ export function AccountPage({ s, email, notice, error }: { s: Settings; email: s
           <a class="btn btn-outline" href="/" target="_blank" rel="noopener"><IconExternal size={18} /> View store</a>
           <form method="post" action="/admin/logout"><button class="btn btn-ghost" type="submit">Log out</button></form>
         </div>
+        <p class="muted small version-line">Catalog template version {TEMPLATE_VERSION}</p>
       </section>
     </AdminLayout>
   );

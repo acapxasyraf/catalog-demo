@@ -56,7 +56,7 @@ async function makeImage(browser, svgUrl, size, file) {
     ['02-all-products', '/products'],
     ['03-search-results', '/products?q=vase'],
     ['03b-search-typo-corrected', '/products?q=vaze'],
-    ['03c-search-price-filters', '/products?q=vases&min=20&max=60&stock=1'],
+    ['03c-search-price-filters', '/products?q=vases&min=80&max=250&stock=1'],
     ['04-category-page-2', '/products?category=lighting&page=2&sort=price_asc'],
     ['05-product-detail', '/p/crackle-tall-vase'],
     ['05e-product-with-options', `/p/${OPTIONS_SLUG}`],
@@ -100,6 +100,9 @@ async function makeImage(browser, svgUrl, size, file) {
     assert(mail && decodeURIComponent(mail).includes(productUrl), 'Email body includes product link');
     assert(sms && decodeURIComponent(sms).includes(productUrl), 'SMS body includes product link');
     assert(!!tel, 'Call link present');
+    assert(wa.startsWith('https://wa.me/60300004178?'), `Local number 03-0000 4178 becomes +60 3-0000 4178 for WhatsApp (${wa.split('?')[0]})`);
+    assert(tel === 'tel:+60300004178', `Call link uses the international number (${tel})`);
+    assert(/RM\s[\d,]+\.\d\d/.test(decodeURIComponent(wa)), 'Message shows the price in ringgit');
     await page.close();
   }
 
@@ -136,7 +139,7 @@ async function makeImage(browser, svgUrl, size, file) {
     await count('/products?q=vaze');
     assert(!!(await page.$('.corrected')), '"vaze" is corrected to "vase"');
     const all = await count('/products?q=vase');
-    const filtered = await count('/products?q=vase&min=20&max=60&stock=1');
+    const filtered = await count('/products?q=vase&min=80&max=250&stock=1');
     assert(filtered > 0 && filtered < all, `Price and stock filters narrow results (${all} -> ${filtered})`);
     await page.goto(BASE + '/products?q=vase', { waitUntil: 'domcontentloaded' });
     const chipSum = (await page.$$eval('.chip-n', (els) => els.map((e) => Number(e.textContent)))).reduce((a, b) => a + b, 0);
@@ -257,7 +260,7 @@ async function makeImage(browser, svgUrl, size, file) {
   await a.fill('input[name=summary]', 'Hand-woven rattan shade on a brass ceiling cup.');
   await a.fill('textarea[name=description]', 'Woven by Sungai Weavers from sustainably harvested rattan.\n\nCasts a warm, patterned light. Supplied with 1.2 m of fabric cable.');
   await a.fill('textarea[name=specs]', 'Material: Rattan and brass\nShade: 45 cm across\nBulb: E27, not included');
-  await a.fill('input[name=price]', '189.00');
+  await a.fill('input[name=price]', '729.00');
   await a.fill('input[name=sku]', 'LIG-NEW1');
   await a.selectOption('select[name=category_id]', { label: 'Lighting' });
   await a.check('input[name=featured]');
@@ -268,7 +271,7 @@ async function makeImage(browser, svgUrl, size, file) {
   await a.click('[data-generate]');
   const vrows = a.locator('[data-variant-body] tr');
   assert((await vrows.count()) === 2, 'Generator adds one row per value');
-  await vrows.nth(1).locator('[name=v_price]').fill('229.00');
+  await vrows.nth(1).locator('[name=v_price]').fill('889.00');
   await a.setInputFiles('input[name=images]', photo);
   await a.waitForSelector('[data-preview] li');
   await a.waitForFunction(() => !document.querySelector('.form-product button[type=submit]').disabled);
@@ -292,8 +295,8 @@ async function makeImage(browser, svgUrl, size, file) {
     const file = path.join(tmp, 'import.csv');
     fs.writeFileSync(file, [
       'slug,title,price,category,option1_name,option2_name,variants,images',
-      'crackle-tall-vase,Crackle tall vase,99.00,Ceramics,,,,ph:vase-500',
-      ',Tidal glaze espresso cup,16.00,Kitchen & dining,Glaze,,"White; ; in_stock; ESP-W | Ink; 18.00; low_stock; ESP-I",ph:mug-77|ph:mug-78',
+      'crackle-tall-vase,Crackle tall vase,399.00,Ceramics,,,,ph:vase-500',
+      ',Tidal glaze espresso cup,65.00,Kitchen & dining,Glaze,,"White; ; in_stock; ESP-W | Ink; 72.00; low_stock; ESP-I",ph:mug-77|ph:mug-78',
       ',Driftwood wall hook,24,Wall decor,,,,ph:basket-31',
       ',,abc,Ceramics,,,,',
     ].join('\n'));
@@ -311,8 +314,8 @@ async function makeImage(browser, svgUrl, size, file) {
     await shot(a, 'desktop', '21-admin-import-done');
     const p1 = await a.request.get(BASE + '/p/tidal-glaze-espresso-cup');
     const h1 = await p1.text();
-    assert(p1.ok() && h1.includes('data-value="Ink"') && h1.includes('$16.00'), 'Imported product has its options and price');
-    assert((await (await a.request.get(BASE + '/p/crackle-tall-vase')).text()).includes('$99.00'), 'Imported update changed the price');
+    assert(p1.ok() && h1.includes('data-value="Ink"') && /RM\s65\.00/.test(h1), 'Imported product has its options and price');
+    assert((await (await a.request.get(BASE + '/p/crackle-tall-vase')).text()).match(/RM\s399\.00/), 'Imported update changed the price');
     assert((await (await a.request.get(BASE + '/products?category=wall-decor')).text()).includes('Driftwood wall hook'), 'Import created the new category');
   }
 
@@ -327,7 +330,7 @@ async function makeImage(browser, svgUrl, size, file) {
   const pub = await desktop.newPage();
   await pub.goto(BASE + '/products?q=rattan pendant', { waitUntil: 'networkidle' });
   assert((await pub.textContent('.grid')).includes('Harbour rattan pendant lamp'), 'New product appears in search');
-  assert((await pub.textContent('.grid')).includes('From $189.00'), 'Card shows the lowest option price ("From $189.00")');
+  assert(/From RM\s729\.00/.test(await pub.textContent('.grid')), 'Card shows the lowest option price in ringgit ("From RM 729.00")');
   await pub.click('text=Harbour rattan pendant lamp');
   await pub.waitForLoadState('networkidle');
   assert((await pub.locator('.opt-btn').count()) === 2, 'Product page shows the two shade sizes');

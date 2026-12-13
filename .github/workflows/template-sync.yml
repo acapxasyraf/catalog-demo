@@ -1,0 +1,54 @@
+# Checks the template every Monday and opens a pull request with its changes.
+# Merging the pull request deploys the update (see deploy.yml).
+# Needs the variable TEMPLATE_REPO (owner/name of the template). For a private template, or when
+# an update changes files in .github/workflows, also add the secret TEMPLATE_SYNC_TOKEN: a
+# fine-grained token with Contents, Pull requests and Workflows (read and write) on this repo
+# and Contents (read) on the template.
+name: Template updates
+on:
+  schedule:
+    - cron: '17 1 * * 1' # Mondays 09:17 in Malaysia (01:17 UTC)
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+jobs:
+  sync:
+    if: vars.TEMPLATE_REPO != ''
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.TEMPLATE_SYNC_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.TEMPLATE_SYNC_TOKEN || github.token }}
+      - name: Merge template changes into a branch
+        id: sync
+        run: |
+          git config user.name "template-sync"
+          git config user.email "template-sync@users.noreply.github.com"
+          scripts/template-sync.sh "https://x-access-token:${GH_TOKEN}@github.com/${{ vars.TEMPLATE_REPO }}.git" "${{ vars.TEMPLATE_BRANCH || 'main' }}"
+      - name: Open a pull request
+        if: steps.sync.outputs.status == 'merged'
+        run: |
+          git push --force origin "${{ steps.sync.outputs.branch }}"
+          if [ -z "$(gh pr list --head "${{ steps.sync.outputs.branch }}" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head "${{ steps.sync.outputs.branch }}" --base main \
+              --title "Update from template" --body-file template-update.md
+          fi
+      - name: Report a conflict
+        if: steps.sync.outputs.status == 'conflict'
+        run: |
+          {
+            echo "The template has changes that touch code this store also changed, so they could not be merged automatically."
+            echo
+            echo "To merge by hand: \`git fetch https://github.com/${{ vars.TEMPLATE_REPO }}.git main && git merge FETCH_HEAD\`, fix the conflicts, then push."
+            echo
+            cat template-update.md
+          } > issue.md
+          title="Template update needs a manual merge"
+          if [ -z "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[].number')" ]; then
+            gh issue create --title "$title" --body-file issue.md
+          fi

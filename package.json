@@ -1,15 +1,16 @@
 {
   "name": "catalog-app",
-  "version": "1.0.0",
-  "description": "",
+  "version": "1.1.0",
+  "description": "Product catalog PWA template for Cloudflare Workers, D1 and R2",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "node scripts/deploy.mjs",
     "db:migrate": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:migrate:remote": "node scripts/deploy.mjs --config-only && wrangler d1 migrations apply DB --remote --config wrangler.deploy.json",
     "db:seed": "node scripts/seed.mjs > seed.sql && wrangler d1 execute DB --local --file seed.sql",
-    "db:seed:remote": "node scripts/seed.mjs > seed.sql && wrangler d1 execute DB --remote --file seed.sql",
-    "typecheck": "tsc --noEmit"
+    "db:seed:remote": "node scripts/deploy.mjs --config-only && node scripts/seed.mjs > seed.sql && wrangler d1 execute DB --remote --file seed.sql --config wrangler.deploy.json",
+    "typecheck": "tsc --noEmit",
+    "template:sync": "scripts/template-sync.sh"
   },
   "keywords": [],
   "author": "",

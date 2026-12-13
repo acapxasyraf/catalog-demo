@@ -276,3 +276,4 @@
 .auth-card code { font-size: .8125rem; background: var(--bg); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
 .auth-card .alert p { margin: 0 0 6px; }
 .auth-card .alert p:last-child { margin: 0; }
+.version-line { margin: 16px 0 0; }

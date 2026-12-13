@@ -54,18 +54,34 @@ node scripts/screenshots.cjs   # writes screenshots/desktop/*.png and screenshot
 
 ## Deploy to Cloudflare
 
+To run several stores from this template and give each one template updates, follow
+[docs/TEMPLATE.md](docs/TEMPLATE.md). It covers automatic deploys from GitHub and a weekly pull
+request with template changes. To deploy one store from your computer:
+
 ```bash
 npx wrangler login
-npx wrangler d1 create catalog-db          # copy the printed database_id into wrangler.jsonc
-npx wrangler r2 bucket create catalog-media
-npm run db:migrate:remote
-npx wrangler secret put SETUP_TOKEN        # type a long random value and keep it
-npm run deploy
+npx wrangler d1 create my-store-db
+npx wrangler r2 bucket create my-store-media
+cp store.config.example.json store.config.json   # fill in the names and the database id
+npm run deploy                                   # applies migrations, then deploys
+npx wrangler secret put SETUP_TOKEN --name my-store   # a long random value; keep it
 ```
 
-Then open `https://<your-worker>.workers.dev/admin` and create the admin account; the form asks for the setup token. Without the secret, setup is locked on any address other than localhost. Once the account exists the token is no longer used, and you can delete it with `npx wrangler secret delete SETUP_TOKEN`. Use **Store settings** to replace the demo details, or skip `db:seed:remote` to start empty.
+`wrangler.jsonc` keeps template placeholders; `npm run deploy` writes `wrangler.deploy.json` with
+the store's own names (git-ignored). Then open `https://my-store.<subdomain>.workers.dev/admin` and
+create the admin account; the form asks for the setup token. Without the secret, setup is locked on
+any address other than localhost. Once the account exists the token is no longer used. Use
+**Store settings** to fill in the store's details, or run `npm run db:seed:remote` first to try the
+demo data.
 
 To use your own domain, add it under the Worker's **Settings → Domains & Routes** in the Cloudflare dashboard.
+
+## Currency and phone numbers
+
+New stores use Malaysian ringgit (MYR, shown as `RM 1,234.50`) and the Malaysian number format.
+Change both in **Store settings → Store details**. Phone and WhatsApp numbers can be typed the local
+way (`012-345 6789`): numbers starting with 0 get the **country calling code** (default `60`) in
+WhatsApp, call and SMS links.
 
 ## CSV format
 
@@ -100,6 +116,10 @@ src/views/admin/         admin pages
 public/                  styles.css, admin.css, app.js, admin.js, sw.js, fonts, icons
 migrations/              D1 schema
 scripts/seed.mjs         demo data generator
+scripts/deploy.mjs       deploy with the store's own names and ids (migrations first)
+scripts/template-sync.sh merge template updates into a branch
+.github/workflows/       deploy on push to main; weekly template update pull request
+docs/TEMPLATE.md         running many stores from the template
 scripts/screenshots.cjs  Playwright walkthrough and screenshots
 ```
 

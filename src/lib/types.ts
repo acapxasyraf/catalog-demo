@@ -30,6 +30,8 @@ export type Settings = {
   themeColor: string;
   currency: string;
   locale: string;
+  /** Calling code added to local numbers that start with 0, e.g. 60 for Malaysia. */
+  countryCode: string;
   logoKey: string;
   icon192Key: string;
   icon512Key: string;
@@ -54,8 +56,9 @@ export const DEFAULT_SETTINGS: Settings = {
   messageTemplate: "Hi {store}, I'm interested in {product} ({price}). {link}",
   socials: { instagram: '', facebook: '', tiktok: '', website: '' },
   themeColor: '#2E6A57',
-  currency: 'USD',
-  locale: 'en-US',
+  currency: 'MYR',
+  locale: 'en-MY',
+  countryCode: '60',
   logoKey: '',
   icon192Key: '',
   icon512Key: '',
