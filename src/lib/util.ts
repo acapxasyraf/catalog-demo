@@ -1,4 +1,5 @@
 import type { ContactMethod, ProductRow, Settings } from './types';
+import { DEFAULT_WORDING } from './wording';
 
 export function slugify(s: string): string {
   return s
@@ -19,11 +20,6 @@ export function formatPrice(cents: number | null | undefined, s: Pick<Settings, 
   } catch {
     return `${s.currency} ${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
   }
-}
-
-/** "1 product", "24 products". */
-export function countProducts(n: number): string {
-  return `${n} ${n === 1 ? 'product' : 'products'}`;
 }
 
 /** URL for a stored image key. "ph:" keys are generated placeholder artwork. */
@@ -58,12 +54,8 @@ export function onColor(hex: string): string {
   return contrastWhite >= contrastBlack ? '#ffffff' : '#14201c';
 }
 
-export const AVAILABILITY: Record<string, string> = {
-  in_stock: 'In stock',
-  low_stock: 'Only a few left',
-  out_of_stock: 'Out of stock',
-  preorder: 'Available to order',
-};
+/** Valid availability states, with the general labels. Stores show their own labels: see availabilityLabels() in wording.ts. */
+export const AVAILABILITY: Record<string, string> = { ...DEFAULT_WORDING.availabilityLabels };
 
 export type ContactLink = { method: ContactMethod; label: string; href: string; hint: string };
 
@@ -114,7 +106,7 @@ export function contactLinks(s: Settings, product?: { title: string; price: stri
     out.push({
       method: 'whatsapp',
       label: 'WhatsApp',
-      hint: 'Opens a chat with the product link',
+      hint: 'Opens a chat with a link to this page',
       href: `https://wa.me/${intlNumber(s.whatsapp, s.countryCode)}?text=${encodeURIComponent(message)}`,
     });
   }
@@ -122,7 +114,7 @@ export function contactLinks(s: Settings, product?: { title: string; price: stri
     out.push({ method: 'call', label: 'Call', hint: s.phone, href: `tel:+${intlNumber(s.phone, s.countryCode)}` });
   }
   if (m.sms && s.phone) {
-    out.push({ method: 'sms', label: 'SMS', hint: 'Text message with the product link', href: `sms:+${intlNumber(s.phone, s.countryCode)}?&body=${encodeURIComponent(message)}` });
+    out.push({ method: 'sms', label: 'SMS', hint: 'Text message with a link to this page', href: `sms:+${intlNumber(s.phone, s.countryCode)}?&body=${encodeURIComponent(message)}` });
   }
   if (m.email && s.email) {
     const subject = product ? `Enquiry: ${product.title}` : `Enquiry for ${s.storeName}`;
@@ -130,7 +122,7 @@ export function contactLinks(s: Settings, product?: { title: string; price: stri
     out.push({
       method: 'email',
       label: 'Email',
-      hint: 'Email with the product link',
+      hint: 'Email with a link to this page',
       href: `mailto:${s.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
     });
   }

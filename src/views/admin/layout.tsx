@@ -3,6 +3,7 @@ import type { Child } from 'hono/jsx';
 import type { Settings } from '../../lib/types';
 import { IconBox, IconExternal, IconGrid, IconLogout, IconSettings, IconTag, IconUser } from '../icons';
 import { ASSET_VERSION, Monogram, themeStyle } from '../site/layout';
+import { words } from '../../lib/wording';
 
 type Section = 'dashboard' | 'products' | 'categories' | 'settings' | 'account';
 
@@ -32,7 +33,7 @@ export function AdminShell({ s, title, children }: { s: Settings; title: string;
 export function AdminLayout({ s, title, section, notice, error, children, actions }: { s: Settings; title: string; section: Section; notice?: string; error?: string; children: Child; actions?: Child }) {
   const items: [Section, string, string, any][] = [
     ['dashboard', 'Overview', '/admin', <IconGrid />],
-    ['products', 'Products', '/admin/products', <IconBox />],
+    ['products', words(s).Many, '/admin/products', <IconBox />],
     ['categories', 'Categories', '/admin/categories', <IconTag />],
     ['settings', 'Store settings', '/admin/settings', <IconSettings />],
     ['account', 'Account', '/admin/account', <IconUser />],
@@ -88,8 +89,8 @@ export function AuthPage({ s, mode, error, next, setup: setupMode }: { s: Settin
           <h1>{setup ? 'Create your admin account' : 'Seller login'}</h1>
           <p class="muted">
             {setup
-              ? 'This is the first visit to the admin area. The account you create here manages products and store settings.'
-              : 'Log in to manage products, branding and contact details.'}
+              ? `This is the first visit to the admin area. The account you create here manages ${words(s).many} and store settings.`
+              : `Log in to manage ${words(s).many}, branding and contact details.`}
           </p>
           {error && <div class="alert alert-err" role="alert">{error}</div>}
           {blocked ? (

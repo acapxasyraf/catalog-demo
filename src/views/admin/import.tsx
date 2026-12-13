@@ -2,12 +2,13 @@ import { COLUMN_HELP, type PlannedRow } from '../../lib/csv';
 import type { Settings } from '../../lib/types';
 import { IconDownload, IconUpload } from '../icons';
 import { AdminLayout } from './layout';
+import { words } from '../../lib/wording';
 
 export function ImportPage({ s, error }: { s: Settings; error?: string }) {
   return (
     <AdminLayout
       s={s}
-      title="Import products"
+      title={`Import ${words(s).many}`}
       section="products"
       error={error}
       actions={<a class="btn btn-ghost" href="/admin/products">Back to products</a>}
@@ -34,7 +35,7 @@ export function ImportPage({ s, error }: { s: Settings; error?: string }) {
         </section>
         <section class="panel">
           <h2>Columns</h2>
-          <p class="muted small">Only the title is required. A column you leave out keeps each product's current value, so a sheet with just slug and price updates prices only.</p>
+          <p class="muted small">Only the title is required. A column you leave out keeps each {words(s).one}'s current value, so a sheet with just slug and price updates prices only.</p>
           <dl class="colhelp">
             {COLUMN_HELP.map(([k, v]) => (
               <>

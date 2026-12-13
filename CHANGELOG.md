@@ -2,6 +2,15 @@
 
 Template releases. Stores see their version on the admin Account page.
 
+## 1.2.0
+
+- “What you sell”: each store chooses what it calls its items (listings, products, cars,
+  properties, services or its own words) and its availability labels (“Ready stock”, “Sold”,
+  “Open for booking”…). The site and admin use them everywhere. New stores start with the general
+  “listings”; stores saved by older versions keep “products”.
+- Contact button hints and a few messages no longer say “product” when the store sells something
+  else. The search hint no longer mentions materials.
+
 ## 1.1.2
 
 - Fix: on phones, a product with many photos (around ten or more) made the whole page wider

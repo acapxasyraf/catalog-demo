@@ -1,3 +1,5 @@
+import { DEFAULT_WORDING, type Availability } from './wording';
+
 export type Env = {
   DB: D1Database;
   MEDIA: R2Bucket;
@@ -37,6 +39,11 @@ export type Settings = {
   logoKey: string;
   icon192Key: string;
   icon512Key: string;
+  /** What the store calls one item and several ("car" / "cars"). */
+  itemSingular: string;
+  itemPlural: string;
+  /** Labels for each availability state ("Ready stock", "Sold"…). */
+  availabilityLabels: Record<Availability, string>;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +71,9 @@ export const DEFAULT_SETTINGS: Settings = {
   logoKey: '',
   icon192Key: '',
   icon512Key: '',
+  itemSingular: DEFAULT_WORDING.itemSingular,
+  itemPlural: DEFAULT_WORDING.itemPlural,
+  availabilityLabels: { ...DEFAULT_WORDING.availabilityLabels },
 };
 
 export type Category = { id: number; name: string; slug: string; sort: number; count?: number };

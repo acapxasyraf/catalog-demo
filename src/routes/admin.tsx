@@ -10,6 +10,7 @@ import { parseSpecLines, upsertProduct, type ProductInput, type VariantInput } f
 import { saveSettings } from '../lib/settings';
 import type { AppEnv, Category, Env, ProductImage, ProductRow, Settings, Variant } from '../lib/types';
 import { AVAILABILITY, clampInt, isHexColor, parseMoney, slugify } from '../lib/util';
+import { AVAILABILITY_KEYS, DEFAULT_WORDING, WORDING_PRESETS, matchingPreset, words } from '../lib/wording';
 import { AuthPage } from '../views/admin/layout';
 import { AccountPage, CategoriesPage, Dashboard, ProductForm, ProductsList, SettingsPage } from '../views/admin/pages';
 import { ImportPage, ImportPreview } from '../views/admin/import';
@@ -25,8 +26,6 @@ admin.use('*', async (c, next) => {
 
 const NOTICES: Record<string, string> = {
   saved: 'Changes saved.',
-  created: 'Product added.',
-  deleted: 'Product deleted.',
   settings: 'Settings saved. Your store now uses them.',
   password: 'Password changed.',
   cat_added: 'Category added.',
@@ -36,8 +35,11 @@ const NOTICES: Record<string, string> = {
 };
 function notice(c: C) {
   const n = c.req.query('n') ?? '';
-  if (n === 'bulk') return `Updated ${Number(c.req.query('count')) || 0} products.`;
-  if (n === 'bulk_deleted') return `Deleted ${Number(c.req.query('count')) || 0} products.`;
+  const w = words(c.get('settings'));
+  if (n === 'bulk') return `Updated ${w.count(Number(c.req.query('count')) || 0)}.`;
+  if (n === 'created') return `${w.One} added.`;
+  if (n === 'deleted') return `${w.One} deleted.`;
+  if (n === 'bulk_deleted') return `Deleted ${w.count(Number(c.req.query('count')) || 0)}.`;
   return NOTICES[n];
 }
 const asArray = <T,>(v: T | T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
@@ -444,7 +446,7 @@ async function saveProduct(c: C, id: number | null) {
       400,
     );
   };
-  if (!title) return fail('Give the product a name.');
+  if (!title) return fail(`Give the ${words(c.get('settings')).one} a name.`);
   const categoryId = Number(str('category_id')) || null;
 
   // Upload new photos first so a bad file doesn't leave a half-saved product.
@@ -575,6 +577,18 @@ admin.post('/categories/:id{[0-9]+}/delete', async (c) => {
 /* ------------------------------------------------------------------ */
 
 admin.get('/settings', (c) => c.html(<SettingsPage s={c.get('settings')} notice={notice(c)} />));
+/** Item words and availability labels. A newly picked preset wins (so it also works without JavaScript); otherwise the fields are used. */
+function wordingFrom(str: (k: string, max?: number) => string, prev: Settings): Pick<Settings, 'itemSingular' | 'itemPlural' | 'availabilityLabels'> {
+  const preset = WORDING_PRESETS.find((p) => p.id === str('wordingPreset'));
+  if (preset && preset.id !== matchingPreset(prev)) return { ...preset.wording, availabilityLabels: { ...preset.wording.availabilityLabels } };
+  const word = (k: string, fallback: string) => str(k, 30).replace(/\s+/g, ' ').toLowerCase() || fallback;
+  return {
+    itemSingular: word('itemSingular', prev.itemSingular || DEFAULT_WORDING.itemSingular),
+    itemPlural: word('itemPlural', prev.itemPlural || DEFAULT_WORDING.itemPlural),
+    availabilityLabels: Object.fromEntries(AVAILABILITY_KEYS.map((k) => [k, str(`avail_${k}`, 40) || prev.availabilityLabels[k] || DEFAULT_WORDING.availabilityLabels[k]])) as Settings['availabilityLabels'],
+  };
+}
+
 admin.post('/settings', async (c) => {
   const prev = c.get('settings');
   const body = await c.req.parseBody();
@@ -606,6 +620,7 @@ admin.post('/settings', async (c) => {
     currency: /^[A-Za-z]{3}$/.test(str('currency')) ? str('currency').toUpperCase() : prev.currency,
     locale: str('locale', 10) || prev.locale,
     countryCode: /^\d{1,4}$/.test(str('countryCode')) ? str('countryCode') : prev.countryCode,
+    ...wordingFrom(str, prev),
   };
   try {
     if (body.remove_logo) {

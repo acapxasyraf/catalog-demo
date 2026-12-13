@@ -1,6 +1,7 @@
 import type { Category, ProductRow, Settings } from '../../lib/types';
 import { SORTS } from '../../lib/products';
-import { countProducts, currencySymbol } from '../../lib/util';
+import { currencySymbol } from '../../lib/util';
+import { availabilityLabel, words } from '../../lib/wording';
 import { IconSearch } from '../icons';
 import { Pagination, ProductGrid } from './components';
 import { Layout } from './layout';
@@ -19,7 +20,9 @@ type Props = {
 };
 
 export function ProductsPage({ s, url, q, correctedFrom, category, categories, counts, filters, result, focus }: Props) {
-  const heading = q ? `Results for “${q}”` : category ? category.name : 'All products';
+  const w = words(s);
+  const soldLabel = availabilityLabel(s, 'out_of_stock').toLowerCase();
+  const heading = q ? `Results for “${q}”` : category ? category.name : `All ${w.many}`;
   const from = (result.page - 1) * result.pageSize + 1;
   const to = Math.min(result.total, result.page * result.pageSize);
   const filtering = !!(filters.min || filters.max || filters.inStock);
@@ -51,10 +54,10 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
           <h1>{heading}</h1>
           <p class="muted" aria-live="polite">
             {result.total === 0
-              ? 'No products match'
+              ? `No ${w.many} match`
               : result.total <= result.pageSize
-                ? countProducts(result.total)
-                : `Showing ${from}–${to} of ${result.total} products`}
+                ? w.count(result.total)
+                : `Showing ${from}–${to} of ${w.count(result.total)}`}
           </p>
         </header>
         {correctedFrom && (
@@ -67,7 +70,7 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
         <form class="filterbar" action="/products" role="search" data-autosubmit>
           <label class="field-search">
             <IconSearch size={20} />
-            <input type="search" name="q" value={q} placeholder="Search by name, material, code…" aria-label="Search products" autocomplete="off" autofocus={focus} />
+            <input type="search" name="q" value={q} placeholder="Search by name, code or keyword…" aria-label={`Search ${w.many}`} autocomplete="off" autofocus={focus} />
           </label>
           {category && <input type="hidden" name="category" value={category.slug} />}
           <label class="field-sort">
@@ -89,7 +92,7 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
                 <span aria-hidden="true">to</span>
                 <label><span class="sr-only">Maximum price</span><input type="number" name="max" min="0" step="any" inputmode="decimal" placeholder="Max" value={filters.max} /></label>
               </fieldset>
-              <label class="check-line"><input type="checkbox" name="stock" value="1" checked={filters.inStock} /> Hide out-of-stock items</label>
+              <label class="check-line"><input type="checkbox" name="stock" value="1" checked={filters.inStock} /> Hide {soldLabel} {w.many}</label>
               <div class="filters-actions">
                 <button class="btn btn-brand" type="submit">Show results</button>
                 {filtering && <a class="btn btn-ghost" href={params({ min: null, max: null, stock: null, page: null })}>Clear filters</a>}
@@ -117,8 +120,8 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
         ) : (
           <div class="empty">
             <h2>Nothing found{q ? ` for “${q}”` : ''}</h2>
-            <p>{filtering ? 'Try a wider price range or show out-of-stock items too.' : 'Try a shorter word, check the spelling, or browse a different category.'}</p>
-            <a class="btn btn-brand" href={filtering ? params({ min: null, max: null, stock: null }) : '/products'}>{filtering ? 'Clear filters' : 'See all products'}</a>
+            <p>{filtering ? `Try a wider price range or show ${soldLabel} ${w.many} too.` : 'Try a shorter word, check the spelling, or browse a different category.'}</p>
+            <a class="btn btn-brand" href={filtering ? params({ min: null, max: null, stock: null }) : '/products'}>{filtering ? 'Clear filters' : `See all ${w.many}`}</a>
           </div>
         )}
       </div>

@@ -130,6 +130,22 @@
     );
   }
 
+  // ----- What you sell: presets fill the word and label fields -----
+  const presetSelect = $('[data-wording-preset]');
+  if (presetSelect) {
+    const presets = JSON.parse(presetSelect.dataset.presets);
+    const fields = $$('[data-wording]');
+    const read = (w, path) => path.split('.').reduce((o, k) => o?.[k], w);
+    presetSelect.addEventListener('change', () => {
+      const w = presets[presetSelect.value];
+      if (w) fields.forEach((f) => { f.value = read(w, f.dataset.wording); });
+    });
+    fields.forEach((f) => f.addEventListener('input', () => {
+      const w = presets[presetSelect.value];
+      if (w && read(w, f.dataset.wording) !== f.value) presetSelect.value = 'custom';
+    }));
+  }
+
   // ----- Confirmations -----
   $$('form[data-confirm]').forEach((f) => f.addEventListener('submit', (e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
   $$('[data-confirm-click]').forEach((b) => b.addEventListener('click', (e) => { if (!confirm(b.dataset.confirmClick)) e.preventDefault(); }));

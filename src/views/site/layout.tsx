@@ -2,9 +2,10 @@ import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
 import type { Settings } from '../../lib/types';
 import { contactLinks, mediaUrl, onColor, shareImage } from '../../lib/util';
+import { words } from '../../lib/wording';
 import { IconDownload, IconGrid, IconHome, IconSearch, IconStore, contactIcon } from '../icons';
 
-export const ASSET_VERSION = '9';
+export const ASSET_VERSION = '10';
 
 export function Monogram({ s, size = 40 }: { s: Settings; size?: number }) {
   if (s.logoKey) return <img class="brand-logo" src={mediaUrl(s.logoKey)} alt="" width={size} height={size} />;
@@ -38,6 +39,7 @@ type LayoutProps = {
 
 export function Layout({ s, title, description, image, nav = '', children, q = '', canonical, noindex, ogType = 'website', head }: LayoutProps) {
   const fullTitle = title ? `${title} | ${s.storeName}` : `${s.storeName}: ${s.tagline}`;
+  const w = words(s);
   const desc = description || s.tagline;
   const links = contactLinks(s);
   // Pages without their own picture share the store icon (WhatsApp and Facebook need a raster image).
@@ -85,10 +87,10 @@ export function Layout({ s, title, description, image, nav = '', children, q = '
               </a>
               <form class="topsearch" action="/products" role="search">
                 <IconSearch size={18} />
-                <input type="search" name="q" value={q} placeholder="Search products" aria-label="Search products" autocomplete="off" />
+                <input type="search" name="q" value={q} placeholder={`Search ${w.many}`} aria-label={`Search ${w.many}`} autocomplete="off" />
               </form>
               <nav class="topnav" aria-label="Main">
-                <a href="/products" aria-current={nav === 'products' ? 'page' : undefined}>All products</a>
+                <a href="/products" aria-current={nav === 'products' ? 'page' : undefined}>All {w.many}</a>
                 <a href="/about" aria-current={nav === 'about' ? 'page' : undefined}>About the seller</a>
               </nav>
               <button type="button" class="btn btn-ghost install-btn" data-install hidden>

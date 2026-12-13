@@ -6,6 +6,7 @@ import {
 } from '../lib/products';
 import type { AppEnv } from '../lib/types';
 import { clampInt, mediaUrl, parseMoney } from '../lib/util';
+import { words } from '../lib/wording';
 import { AboutPage, MessagePage } from '../views/site/about';
 import { HomePage } from '../views/site/home';
 import { ProductPage } from '../views/site/product';
@@ -72,7 +73,7 @@ site.get('/products', async (c) => {
 site.get('/p/:slug', async (c) => {
   const s = c.get('settings');
   const p = await getProductBySlug(c.env.DB, c.req.param('slug'));
-  if (!p) return c.html(<MessagePage s={s} code={404} title="This product is no longer listed" text="It may have been sold out or renamed. Have a look at what else is available." />, 404);
+  if (!p) return c.html(<MessagePage s={s} code={404} title={`This ${words(s).one} is no longer listed`} text="It may have been sold or renamed. Have a look at what else is available." />, 404);
   const [images, variants, related] = await Promise.all([
     productImages(c.env.DB, p.id),
     productVariants(c.env.DB, p.id),
@@ -90,7 +91,7 @@ site.get('/about', async (c) => {
 });
 
 site.get('/offline', (c) =>
-  c.html(<MessagePage s={c.get('settings')} title="You are offline" text="Pages you have opened before still work. Reconnect to see the latest products and prices." />),
+  c.html(<MessagePage s={c.get('settings')} title="You are offline" text={`Pages you have opened before still work. Reconnect to see the latest ${words(c.get('settings')).many} and prices.`} />),
 );
 
 site.get('/manifest.webmanifest', (c) => {
@@ -120,7 +121,7 @@ site.get('/manifest.webmanifest', (c) => {
     categories: ['shopping'],
     icons,
     shortcuts: [
-      { name: 'Browse products', url: '/products', icons: [{ src: icons[0].src, sizes: '192x192' }] },
+      { name: `Browse ${words(s).many}`, url: '/products', icons: [{ src: icons[0].src, sizes: '192x192' }] },
       { name: 'Search', url: '/products?focus=search', icons: [{ src: icons[0].src, sizes: '192x192' }] },
     ],
   };
