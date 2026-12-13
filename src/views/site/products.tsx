@@ -8,27 +8,43 @@ type Props = {
   s: Settings;
   url: URL;
   q: string;
+  correctedFrom: string | null;
   category: Category | null;
   categories: Category[];
+  counts: Map<number, number>;
+  filters: { min: string; max: string; inStock: boolean };
   result: { items: ProductRow[]; total: number; page: number; pages: number; pageSize: number; sort: string };
   focus: boolean;
 };
 
-export function ProductsPage({ s, url, q, category, categories, result, focus }: Props) {
+export function ProductsPage({ s, url, q, correctedFrom, category, categories, counts, filters, result, focus }: Props) {
   const heading = q ? `Results for “${q}”` : category ? category.name : 'All products';
   const from = (result.page - 1) * result.pageSize + 1;
   const to = Math.min(result.total, result.page * result.pageSize);
-  const chipHref = (slug?: string) => {
+  const filtering = !!(filters.min || filters.max || filters.inStock);
+  const params = (over: Record<string, string | null>) => {
     const u = new URLSearchParams();
-    if (q) u.set('q', q);
-    if (slug) u.set('category', slug);
-    if (result.sort !== 'newest' && result.sort !== 'relevance') u.set('sort', result.sort);
+    const base: Record<string, string | null> = {
+      q: q || null,
+      category: category?.slug ?? null,
+      sort: result.sort !== 'newest' && result.sort !== 'relevance' ? result.sort : null,
+      min: filters.min || null,
+      max: filters.max || null,
+      stock: filters.inStock ? '1' : null,
+      ...over,
+    };
+    for (const [k, v] of Object.entries(base)) if (v) u.set(k, v);
     const qs = u.toString();
     return `/products${qs ? `?${qs}` : ''}`;
   };
   const sorts = Object.entries(SORTS).filter(([k]) => k !== 'relevance' || q);
+  // Canonical: the category and page, never the search or filters.
+  const canon = new URL('/products', url.origin);
+  if (category) canon.searchParams.set('category', category.slug);
+  if (result.page > 1) canon.searchParams.set('page', String(result.page));
+  const shownCats = categories.filter((c) => (counts.get(c.id) ?? 0) > 0 || c.id === category?.id);
   return (
-    <Layout s={s} nav={focus ? 'search' : 'products'} title={heading} q={q} canonical={`${url.origin}${url.pathname}`}>
+    <Layout s={s} nav={focus ? 'search' : 'products'} title={heading} q={q} canonical={canon.toString()} noindex={!!q || filtering}>
       <div class="listing">
         <header class="listing-head">
           <h1>{heading}</h1>
@@ -40,6 +56,12 @@ export function ProductsPage({ s, url, q, category, categories, result, focus }:
                 : `Showing ${from}–${to} of ${result.total} products`}
           </p>
         </header>
+        {correctedFrom && (
+          <p class="corrected">
+            No results for “{correctedFrom}”, so these are results for “{q}”.{' '}
+            <a class="link" href={params({ q: correctedFrom })}>Search for “{correctedFrom}” only</a>
+          </p>
+        )}
 
         <form class="filterbar" action="/products" role="search" data-autosubmit>
           <label class="field-search">
@@ -55,15 +77,32 @@ export function ProductsPage({ s, url, q, category, categories, result, focus }:
               ))}
             </select>
           </label>
-          <noscript><button class="btn btn-brand" type="submit">Apply</button></noscript>
+          <details class="filters" open={filtering}>
+            <summary>
+              Filters{filtering ? <span class="filters-n"> ({[filters.min || filters.max ? 1 : 0, filters.inStock ? 1 : 0].reduce((a, b) => a + b)})</span> : ''}
+            </summary>
+            <div class="filters-body">
+              <fieldset class="price-range">
+                <legend>Price ({s.currency})</legend>
+                <label><span class="sr-only">Minimum price</span><input type="number" name="min" min="0" step="any" inputmode="decimal" placeholder="Min" value={filters.min} /></label>
+                <span aria-hidden="true">to</span>
+                <label><span class="sr-only">Maximum price</span><input type="number" name="max" min="0" step="any" inputmode="decimal" placeholder="Max" value={filters.max} /></label>
+              </fieldset>
+              <label class="check-line"><input type="checkbox" name="stock" value="1" checked={filters.inStock} /> Hide out-of-stock items</label>
+              <div class="filters-actions">
+                <button class="btn btn-brand" type="submit">Show results</button>
+                {filtering && <a class="btn btn-ghost" href={params({ min: null, max: null, stock: null, page: null })}>Clear filters</a>}
+              </div>
+            </div>
+          </details>
         </form>
 
         <ul class="chips chips-scroll" aria-label="Filter by category">
-          <li><a class="chip" href={chipHref()} aria-current={!category ? 'true' : undefined}>All</a></li>
-          {categories.map((c) => (
+          <li><a class="chip" href={params({ category: null })} aria-current={!category ? 'true' : undefined}>All</a></li>
+          {shownCats.map((c) => (
             <li>
-              <a class="chip" href={chipHref(c.slug)} aria-current={category?.id === c.id ? 'true' : undefined}>
-                {c.name} <span class="chip-n">{c.count}</span>
+              <a class="chip" href={params({ category: c.slug })} aria-current={category?.id === c.id ? 'true' : undefined}>
+                {c.name} <span class="chip-n">{counts.get(c.id) ?? 0}</span>
               </a>
             </li>
           ))}
@@ -77,8 +116,8 @@ export function ProductsPage({ s, url, q, category, categories, result, focus }:
         ) : (
           <div class="empty">
             <h2>Nothing found{q ? ` for “${q}”` : ''}</h2>
-            <p>Try a shorter word, check the spelling, or browse a different category.</p>
-            <a class="btn btn-brand" href="/products">See all products</a>
+            <p>{filtering ? 'Try a wider price range or show out-of-stock items too.' : 'Try a shorter word, check the spelling, or browse a different category.'}</p>
+            <a class="btn btn-brand" href={filtering ? params({ min: null, max: null, stock: null }) : '/products'}>{filtering ? 'Clear filters' : 'See all products'}</a>
           </div>
         )}
       </div>

@@ -1,0 +1,192 @@
+import { Hono } from 'hono';
+import { placeholderSvg } from '../lib/placeholder';
+import {
+  categoryCounts, correctQuery, featuredProducts, getProductBySlug, listCategories, listProducts, newestProducts,
+  productImages, productVariants, relatedProducts,
+} from '../lib/products';
+import type { AppEnv } from '../lib/types';
+import { clampInt, mediaUrl, parseMoney } from '../lib/util';
+import { AboutPage, MessagePage } from '../views/site/about';
+import { HomePage } from '../views/site/home';
+import { ProductPage } from '../views/site/product';
+import { ProductsPage } from '../views/site/products';
+
+export const site = new Hono<AppEnv>();
+
+const publishedCount = (db: D1Database) => db.prepare('SELECT COUNT(*) AS n FROM products WHERE published = 1').first<{ n: number }>();
+
+site.get('/', async (c) => {
+  const s = c.get('settings');
+  const db = c.env.DB;
+  const [featured, latest, categories, total] = await Promise.all([
+    featuredProducts(db, 8),
+    newestProducts(db, 8, true),
+    listCategories(db),
+    publishedCount(db),
+  ]);
+  return c.html(<HomePage s={s} featured={featured} latest={latest} categories={categories} total={total?.n ?? 0} canonical={`${new URL(c.req.url).origin}/`} />);
+});
+
+site.get('/products', async (c) => {
+  const s = c.get('settings');
+  const db = c.env.DB;
+  const url = new URL(c.req.url);
+  let q = (c.req.query('q') ?? '').trim().slice(0, 100);
+  const categories = await listCategories(db);
+  const category = categories.find((x) => x.slug === c.req.query('category')) ?? null;
+  const minCents = parseMoney(c.req.query('min'));
+  const maxCents = parseMoney(c.req.query('max'));
+  const inStock = c.req.query('stock') === '1';
+  const pageSize = clampInt(c.env.PAGE_SIZE, 6, 96, 24);
+  const page = clampInt(c.req.query('page'), 1, 10_000, 1);
+  const opts = { q, categoryId: category?.id, sort: c.req.query('sort'), page, pageSize, minCents, maxCents, inStock };
+  let result = await listProducts(db, opts);
+
+  // Nothing found: try correcting typos ("vaze" -> "vase") and say so.
+  let correctedFrom: string | null = null;
+  if (q && result.total === 0) {
+    const fixed = await correctQuery(db, q);
+    if (fixed) {
+      const retry = await listProducts(db, { ...opts, q: fixed });
+      if (retry.total > 0) {
+        correctedFrom = q;
+        q = fixed;
+        result = retry;
+      }
+    }
+  }
+  if (page > result.pages && result.total > 0) {
+    url.searchParams.set('page', String(result.pages));
+    return c.redirect(url.pathname + url.search);
+  }
+  const counts = await categoryCounts(db, { ...opts, q });
+  return c.html(
+    <ProductsPage
+      s={s} url={url} q={q} correctedFrom={correctedFrom} category={category} categories={categories} counts={counts}
+      filters={{ min: c.req.query('min') ?? '', max: c.req.query('max') ?? '', inStock }}
+      result={result} focus={c.req.query('focus') === 'search'}
+    />,
+  );
+});
+
+site.get('/p/:slug', async (c) => {
+  const s = c.get('settings');
+  const p = await getProductBySlug(c.env.DB, c.req.param('slug'));
+  if (!p) return c.html(<MessagePage s={s} code={404} title="This product is no longer listed" text="It may have been sold out or renamed. Have a look at what else is available." />, 404);
+  const [images, variants, related] = await Promise.all([
+    productImages(c.env.DB, p.id),
+    productVariants(c.env.DB, p.id),
+    relatedProducts(c.env.DB, p, 4),
+  ]);
+  const url = `${new URL(c.req.url).origin}/p/${p.slug}`;
+  const selectedId = Number(c.req.query('v')) || null;
+  return c.html(<ProductPage s={s} p={p} images={images} variants={variants} selectedId={selectedId} related={related} url={url} />);
+});
+
+site.get('/about', async (c) => {
+  const s = c.get('settings');
+  const [categories, total] = await Promise.all([listCategories(c.env.DB), publishedCount(c.env.DB)]);
+  return c.html(<AboutPage s={s} categories={categories} total={total?.n ?? 0} canonical={`${new URL(c.req.url).origin}/about`} />);
+});
+
+site.get('/offline', (c) =>
+  c.html(<MessagePage s={c.get('settings')} title="You are offline" text="Pages you have opened before still work. Reconnect to see the latest products and prices." />),
+);
+
+site.get('/manifest.webmanifest', (c) => {
+  const s = c.get('settings');
+  const icons = s.icon512Key
+    ? [
+        { src: mediaUrl(s.icon192Key), sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: mediaUrl(s.icon512Key), sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: mediaUrl(s.icon512Key), sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ]
+    : [
+        { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ];
+  const manifest = {
+    id: '/',
+    name: s.storeName,
+    short_name: s.storeName.length > 12 ? s.storeName.split(/\s+/)[0].slice(0, 12) : s.storeName,
+    description: s.tagline,
+    start_url: '/?source=pwa',
+    scope: '/',
+    display: 'standalone',
+    orientation: 'portrait',
+    background_color: '#F3F5F3',
+    theme_color: s.themeColor,
+    categories: ['shopping'],
+    icons,
+    shortcuts: [
+      { name: 'Browse products', url: '/products', icons: [{ src: icons[0].src, sizes: '192x192' }] },
+      { name: 'Search', url: '/products?focus=search', icons: [{ src: icons[0].src, sizes: '192x192' }] },
+    ],
+  };
+  return c.body(JSON.stringify(manifest), 200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' });
+});
+
+// Uploaded images from R2. Keys contain a random id, so they can be cached forever.
+site.get('/media/*', async (c) => {
+  const key = c.req.path.slice('/media/'.length);
+  const obj = await c.env.MEDIA.get(key);
+  if (!obj) return c.notFound();
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set('etag', obj.httpEtag);
+  headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  if (c.req.header('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers });
+  return new Response(obj.body, { headers });
+});
+
+site.get('/ph/:file', (c) => {
+  const seed = c.req.param('file').replace(/\.svg$/, '').slice(0, 40);
+  return c.body(placeholderSvg(seed), 200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=604800' });
+});
+
+/* ---------------- Search engines ---------------- */
+
+const SITEMAP_CHUNK = 5000;
+const xml = (body: string) =>
+  new Response(`<?xml version="1.0" encoding="UTF-8"?>\n${body}`, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+site.get('/robots.txt', (c) => {
+  const origin = new URL(c.req.url).origin;
+  return c.text(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`, 200, { 'Cache-Control': 'public, max-age=86400' });
+});
+
+site.get('/sitemap.xml', async (c) => {
+  const origin = new URL(c.req.url).origin;
+  const n = (await publishedCount(c.env.DB))?.n ?? 0;
+  const files = ['/sitemap-pages.xml', ...Array.from({ length: Math.max(1, Math.ceil(n / SITEMAP_CHUNK)) }, (_, i) => `/sitemap-products-${i + 1}.xml`)];
+  return xml(`<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${files.map((f) => `  <sitemap><loc>${esc(origin + f)}</loc></sitemap>`).join('\n')}\n</sitemapindex>`);
+});
+
+site.get('/sitemap-pages.xml', async (c) => {
+  const origin = new URL(c.req.url).origin;
+  const cats = await listCategories(c.env.DB);
+  const urls = ['/', '/products', '/about', ...cats.filter((x) => (x.count ?? 0) > 0).map((x) => `/products?category=${encodeURIComponent(x.slug)}`)];
+  return xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${esc(origin + u)}</loc></url>`).join('\n')}\n</urlset>`);
+});
+
+site.get('/:file{sitemap-products-[0-9]+\\.xml}', async (c) => {
+  const origin = new URL(c.req.url).origin;
+  const n = Number(c.req.param('file').replace(/\D/g, ''));
+  const { results } = await c.env.DB.prepare(
+    `SELECT slug, updated_at,
+       (SELECT key FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort, i.id LIMIT 1) AS image_key
+     FROM products p WHERE published = 1 ORDER BY id LIMIT ? OFFSET ?`,
+  )
+    .bind(SITEMAP_CHUNK, (n - 1) * SITEMAP_CHUNK)
+    .all<{ slug: string; updated_at: string; image_key: string | null }>();
+  if (!results.length && n > 1) return c.notFound();
+  const body = results
+    .map((r) => {
+      const img = r.image_key && !r.image_key.startsWith('ph:') ? `<image:image><image:loc>${esc(origin + mediaUrl(r.image_key))}</image:loc></image:image>` : '';
+      return `  <url><loc>${esc(`${origin}/p/${r.slug}`)}</loc><lastmod>${r.updated_at.slice(0, 10)}</lastmod>${img}</url>`;
+    })
+    .join('\n');
+  return xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${body}\n</urlset>`);
+});

@@ -4,12 +4,12 @@ import { IconClock, IconGlobe, IconPin, IconUser, contactIcon } from '../icons';
 import { Paragraphs } from './components';
 import { Layout, Monogram } from './layout';
 
-export function AboutPage({ s, categories, total }: { s: Settings; categories: Category[]; total: number }) {
+export function AboutPage({ s, categories, total, canonical }: { s: Settings; categories: Category[]; total: number; canonical: string }) {
   const links = contactLinks(s);
   const socials = Object.entries(s.socials).filter(([, v]) => v);
   const socialLabel: Record<string, string> = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', website: 'Website' };
   return (
-    <Layout s={s} nav="about" title="About the seller" description={s.about.slice(0, 160)}>
+    <Layout s={s} nav="about" title="About the seller" description={s.about.slice(0, 160)} canonical={canonical}>
       <div class="about">
         <header class="about-head">
           <Monogram s={s} size={112} />
@@ -33,7 +33,7 @@ export function AboutPage({ s, categories, total }: { s: Settings; categories: C
               {links.length ? (
                 <div class="ask-buttons">
                   {links.map((l) => (
-                    <a class={`btn btn-contact c-${l.method}`} href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener">
+                    <a class={`btn btn-contact c-${l.method}`} href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener" data-track={l.method}>
                       {contactIcon(l.method)} <span>{l.method === 'call' ? `Call ${s.phone}` : l.method === 'email' ? s.email : l.label}</span>
                     </a>
                   ))}

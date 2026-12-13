@@ -1,0 +1,190 @@
+import type { ProductInput, VariantInput } from './save';
+import { parseSpecLines } from './save';
+import type { Category, ProductImage, ProductRow, Variant } from './types';
+import { AVAILABILITY, parseMoney, parseSpecs } from './util';
+
+/* ---------------- RFC 4180 CSV ---------------- */
+
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  const src = text.replace(/^﻿/, ''); // Excel adds a byte-order mark
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some((c) => c.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+const cell = (v: unknown) => {
+  const s = v === null || v === undefined ? '' : String(v);
+  // Prefix formula-like values so spreadsheets don't execute them (CSV injection).
+  const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+export const toCsv = (rows: unknown[][]) => '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+
+/* ---------------- Column format ---------------- */
+
+export const COLUMNS = [
+  'id', 'slug', 'title', 'summary', 'description', 'category', 'price', 'compare_price', 'availability', 'sku',
+  'featured', 'published', 'specs', 'images', 'option1_name', 'option2_name', 'variants',
+] as const;
+
+export const COLUMN_HELP: [string, string][] = [
+  ['id', 'Leave empty for new products. Rows with an id or an existing slug update that product.'],
+  ['title', 'Required for new products.'],
+  ['category', 'Category name. New names create a category.'],
+  ['price, compare_price', 'Numbers like 45 or 45.50. Leave price empty for “Price on request”.'],
+  ['availability', 'in_stock, low_stock, out_of_stock or preorder (or the labels shown in the admin).'],
+  ['featured, published', 'yes or no.'],
+  ['specs', 'Label: value pairs separated by |, e.g. Material: Stoneware | Size: 18 cm'],
+  ['images', 'Photo addresses separated by |. Web addresses are downloaded into your store.'],
+  ['option1_name, option2_name', 'Option names such as Size and Colour. Leave empty if the product has no options.'],
+  ['variants', 'One entry per option, separated by |. Each entry: values; price; availability; SKU. Example: Small / Blue; 45.00; in_stock; VAS-S-B | Large / Blue; 65.00; low_stock; VAS-L-B'],
+];
+
+const fmtMoney = (c: number | null) => (c === null ? '' : (c / 100).toFixed(2));
+
+export function exportRow(origin: string, p: ProductRow & { category_name?: string | null }, images: ProductImage[], variants: Variant[]) {
+  const imageRefs = images.map((i) => (i.key.startsWith('ph:') ? i.key : `${origin}/media/${i.key}`));
+  const variantText = variants
+    .map((v) => [[v.option1, v.option2].filter(Boolean).join(' / '), fmtMoney(v.price_cents), v.availability, v.sku].join('; '))
+    .join(' | ');
+  return [
+    p.id, p.slug, p.title, p.summary, p.description, p.category_name ?? '', fmtMoney(p.price_cents), fmtMoney(p.compare_cents),
+    p.availability, p.sku, p.featured ? 'yes' : 'no', p.published ? 'yes' : 'no',
+    parseSpecs(p.specs).map(([k, v]) => `${k}: ${v}`).join(' | '), imageRefs.join(' | '), p.option1_name, p.option2_name, variantText,
+  ];
+}
+
+/* ---------------- Rows -> products ---------------- */
+
+const yes = (v: string) => /^(1|y|yes|true|on|visible)$/i.test(v.trim());
+const AVAIL_BY_LABEL = Object.fromEntries(Object.entries(AVAILABILITY).map(([k, v]) => [v.toLowerCase(), k]));
+const availability = (v: string) => {
+  const s = v.trim().toLowerCase().replace(/\s+/g, '_');
+  if (s in AVAILABILITY) return s;
+  return AVAIL_BY_LABEL[v.trim().toLowerCase()] ?? null;
+};
+
+export type PlannedRow = {
+  line: number; // 1-based line in the file, counting the header
+  action: 'create' | 'update' | 'error';
+  targetId: number | null;
+  title: string;
+  errors: string[];
+  input: ProductInput | null;
+  categoryName: string | null; // to create if missing
+  images: string[] | null; // null = column absent, leave photos as they are
+  variantsGiven: boolean; // false = column absent, keep the product's current variants
+};
+
+type Existing = Map<string, ProductRow>; // by id and by slug
+
+/**
+ * Validates the sheet and works out what each row will do. Writes nothing.
+ * Columns missing from the header keep the product's current values.
+ */
+export function planImport(rows: string[][], existingById: Existing, existingBySlug: Existing, categories: Category[]): { header: string[]; plan: PlannedRow[]; fatal: string | null } {
+  if (!rows.length) return { header: [], plan: [], fatal: 'The file is empty.' };
+  const header = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
+  if (!header.includes('title') && !header.includes('id') && !header.includes('slug')) {
+    return { header, plan: [], fatal: 'The first row must be column names, including at least “title”. Download the template to see the format.' };
+  }
+  const has = (c: string) => header.includes(c);
+  const catByName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));
+  const plan: PlannedRow[] = [];
+  rows.slice(1).forEach((r, idx) => {
+    const get = (c: string) => (has(c) ? (r[header.indexOf(c)] ?? '').trim() : '');
+    const errors: string[] = [];
+    const idText = get('id');
+    const existing = (idText && existingById.get(idText)) || (get('slug') && existingBySlug.get(get('slug').toLowerCase())) || null;
+    if (idText && !existingById.get(idText)) errors.push(`No product with id ${idText}.`);
+    const base: ProductInput = existing
+      ? {
+          title: existing.title, slug: existing.slug, summary: existing.summary, description: existing.description,
+          price_cents: existing.price_cents, compare_cents: existing.compare_cents, category_id: existing.category_id, sku: existing.sku,
+          availability: existing.availability, featured: !!existing.featured, published: !!existing.published, specs: parseSpecs(existing.specs),
+          option1_name: existing.option1_name, option2_name: existing.option2_name, variants: [],
+        }
+      : {
+          title: '', summary: '', description: '', price_cents: null, compare_cents: null, category_id: null, sku: '',
+          availability: 'in_stock', featured: false, published: true, specs: [], option1_name: '', option2_name: '', variants: [],
+        };
+    const input = { ...base };
+    if (has('title')) input.title = get('title');
+    if (has('slug') && get('slug')) input.slug = get('slug');
+    if (has('summary')) input.summary = get('summary');
+    if (has('description')) input.description = get('description').replace(/\\n/g, '\n');
+    if (has('sku')) input.sku = get('sku');
+    if (has('price')) {
+      input.price_cents = parseMoney(get('price'));
+      if (get('price') && input.price_cents === null) errors.push(`Price “${get('price')}” is not a number.`);
+    }
+    if (has('compare_price')) input.compare_cents = parseMoney(get('compare_price'));
+    if (has('availability') && get('availability')) {
+      const a = availability(get('availability'));
+      if (a) input.availability = a;
+      else errors.push(`Availability “${get('availability')}” is not one of in_stock, low_stock, out_of_stock, preorder.`);
+    }
+    if (has('featured')) input.featured = yes(get('featured'));
+    if (has('published')) input.published = get('published') === '' ? true : yes(get('published'));
+    if (has('specs')) input.specs = parseSpecLines(get('specs'), /\|/);
+    let categoryName: string | null = null;
+    if (has('category')) {
+      const name = get('category');
+      if (!name) input.category_id = null;
+      else {
+        const c = catByName.get(name.toLowerCase());
+        if (c) input.category_id = c.id;
+        else categoryName = name.slice(0, 60);
+      }
+    }
+    if (has('option1_name')) input.option1_name = get('option1_name');
+    if (has('option2_name')) input.option2_name = get('option2_name');
+    let variantsGiven = false;
+    if (has('variants')) {
+      variantsGiven = true;
+      const vs: VariantInput[] = [];
+      for (const entry of get('variants').split('|').map((s) => s.trim()).filter(Boolean)) {
+        const [values = '', price = '', avail = '', sku = ''] = entry.split(';').map((s) => s.trim());
+        const [o1 = '', o2 = ''] = values.split('/').map((s) => s.trim());
+        const a = avail ? availability(avail) : 'in_stock';
+        if (!a) errors.push(`Variant “${values}”: availability “${avail}” is not recognised.`);
+        if (price && parseMoney(price) === null) errors.push(`Variant “${values}”: price “${price}” is not a number.`);
+        vs.push({ option1: o1, option2: o2, price_cents: parseMoney(price), compare_cents: null, sku, availability: a ?? 'in_stock' });
+      }
+      if (vs.length && !input.option1_name) errors.push('Variants are listed but option1_name is empty.');
+      input.variants = vs;
+    }
+    if (!input.title) errors.push('Title is empty.');
+    plan.push({
+      line: idx + 2,
+      action: errors.length ? 'error' : existing ? 'update' : 'create',
+      targetId: existing?.id ?? null,
+      title: input.title || get('slug') || '(no title)',
+      errors,
+      input: errors.length ? null : input,
+      categoryName,
+      images: has('images') ? get('images').split('|').map((s) => s.trim()).filter(Boolean) : null,
+      variantsGiven,
+    });
+  });
+  return { header, plan, fatal: null };
+}

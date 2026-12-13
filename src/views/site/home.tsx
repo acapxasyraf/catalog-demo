@@ -4,11 +4,11 @@ import { IconSearch, contactIcon } from '../icons';
 import { ProductCard, ProductGrid } from './components';
 import { Layout, Monogram } from './layout';
 
-export function HomePage({ s, featured, latest, categories, total }: { s: Settings; featured: ProductRow[]; latest: ProductRow[]; categories: Category[]; total: number }) {
+export function HomePage({ s, featured, latest, categories, total, canonical }: { s: Settings; featured: ProductRow[]; latest: ProductRow[]; categories: Category[]; total: number; canonical: string }) {
   const shelf = featured.slice(0, 3);
   const links = contactLinks(s);
   return (
-    <Layout s={s} nav="home">
+    <Layout s={s} nav="home" canonical={canonical}>
       <section class="hero">
         <div class="hero-text">
           <h1 class="hero-title">{s.heroTitle || s.storeName}</h1>
@@ -75,7 +75,7 @@ export function HomePage({ s, featured, latest, categories, total }: { s: Settin
         {links.length > 0 && (
           <div class="seller-strip-actions">
             {links.map((l) => (
-              <a class={`btn btn-contact c-${l.method}`} href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener">
+              <a class={`btn btn-contact c-${l.method}`} href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener" data-track={l.method}>
                 {contactIcon(l.method)} {l.label}
               </a>
             ))}

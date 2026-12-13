@@ -1,12 +1,13 @@
 import type { ProductRow, Settings } from '../../lib/types';
-import { AVAILABILITY, formatPrice, mediaUrl } from '../../lib/util';
+import { AVAILABILITY, formatPrice, formatPriceRange, mediaUrl } from '../../lib/util';
 import { IconChevronL, IconChevronR } from '../icons';
 
 export function Price({ p, s }: { p: ProductRow; s: Settings }) {
+  const min = p.price_min_cents ?? p.price_cents;
   return (
     <span class="price">
-      <span class={p.price_cents === null ? 'price-ask' : ''}>{formatPrice(p.price_cents, s)}</span>
-      {p.compare_cents && p.price_cents !== null && p.compare_cents > p.price_cents ? (
+      <span class={min === null ? 'price-ask' : ''}>{formatPriceRange(p, s)}</span>
+      {p.compare_cents && p.price_cents !== null && p.compare_cents > p.price_cents && p.price_min_cents === p.price_max_cents ? (
         <s class="price-was">{formatPrice(p.compare_cents, s)}</s>
       ) : null}
     </span>

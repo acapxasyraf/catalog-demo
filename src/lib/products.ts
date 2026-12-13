@@ -1,4 +1,4 @@
-import type { Category, ProductImage, ProductRow } from './types';
+import type { Category, ProductImage, ProductRow, Variant } from './types';
 
 const BASE_SELECT = `
   SELECT p.*, c.name AS category_name, c.slug AS category_slug,
@@ -6,11 +6,15 @@ const BASE_SELECT = `
   FROM products p
   LEFT JOIN categories c ON c.id = p.category_id`;
 
-/** Turns free text into a safe FTS5 prefix query: `"lamp"* "oak"*`. */
+/** Splits free text into lowercase search words. */
+export function tokenize(q: string): string[] {
+  return q.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0, 8) ?? [];
+}
+
+/** Builds a safe FTS5 prefix query: `"lamp"* "oak"*`. Stemming makes "vases" match "vase". */
 export function ftsQuery(q: string): string | null {
-  const tokens = q.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0, 8) ?? [];
-  if (!tokens.length) return null;
-  return tokens.map((t) => `"${t}"*`).join(' ');
+  const tokens = tokenize(q);
+  return tokens.length ? tokens.map((t) => `"${t}"*`).join(' ') : null;
 }
 
 export type ListOptions = {
@@ -20,7 +24,10 @@ export type ListOptions = {
   page: number;
   pageSize: number;
   includeUnpublished?: boolean;
-  status?: string; // admin filter: published | draft | featured
+  status?: string; // admin filter: published | draft | featured | out_of_stock
+  minCents?: number | null;
+  maxCents?: number | null;
+  inStock?: boolean;
 };
 
 export const SORTS: Record<string, string> = {
@@ -31,41 +38,67 @@ export const SORTS: Record<string, string> = {
   name: 'Name A–Z',
 };
 
-export async function listProducts(db: D1Database, o: ListOptions) {
+export const ADMIN_SORTS: Record<string, string> = {
+  newest: 'Newest',
+  updated: 'Recently updated',
+  enquiries: 'Most enquiries (30 days)',
+  name: 'Name A–Z',
+  price_asc: 'Price: low to high',
+};
+
+const ENQUIRY_COUNT = `(SELECT COUNT(*) FROM enquiries e WHERE e.product_id = p.id AND e.created_at >= datetime('now', '-30 days'))`;
+
+/** WHERE clause + params shared by the listing, its count and the category counts. */
+function filters(o: ListOptions, ignoreCategory = false) {
   const where: string[] = [];
   const params: unknown[] = [];
   let join = '';
   const match = o.q ? ftsQuery(o.q) : null;
   if (match) {
-    join = 'JOIN (SELECT rowid AS fid, bm25(products_fts, 8.0, 3.0, 1.0, 4.0) AS rank FROM products_fts WHERE products_fts MATCH ?) f ON f.fid = p.id';
+    join = 'JOIN (SELECT rowid AS fid, bm25(products_fts, 10.0, 3.0, 1.0, 4.0, 5.0, 2.0) AS rank FROM products_fts WHERE products_fts MATCH ?) f ON f.fid = p.id';
     params.push(match);
   }
   if (!o.includeUnpublished) where.push('p.published = 1');
   if (o.status === 'published') where.push('p.published = 1');
   if (o.status === 'draft') where.push('p.published = 0');
   if (o.status === 'featured') where.push('p.featured = 1');
-  if (o.categoryId) {
+  if (o.status === 'out_of_stock') where.push("p.availability = 'out_of_stock'");
+  if (o.categoryId && !ignoreCategory) {
     where.push('p.category_id = ?');
     params.push(o.categoryId);
   }
-  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  let sort = o.sort ?? (match ? 'relevance' : 'newest');
-  if (sort === 'relevance' && !match) sort = 'newest';
+  if (o.minCents != null) {
+    where.push('p.price_max_cents >= ?');
+    params.push(o.minCents);
+  }
+  if (o.maxCents != null) {
+    where.push('p.price_min_cents <= ?');
+    params.push(o.maxCents);
+  }
+  if (o.inStock) where.push("p.availability != 'out_of_stock'");
+  return { join, where: where.length ? `WHERE ${where.join(' AND ')}` : '', params, match };
+}
+
+export async function listProducts(db: D1Database, o: ListOptions) {
+  const f = filters(o);
+  let sort = o.sort ?? (f.match ? 'relevance' : 'newest');
+  if (sort === 'relevance' && !f.match) sort = 'newest';
   const order =
     {
       relevance: 'f.rank ASC, p.id DESC',
       newest: 'p.created_at DESC, p.id DESC',
-      price_asc: 'p.price_cents IS NULL, p.price_cents ASC, p.id DESC',
-      price_desc: 'p.price_cents IS NULL, p.price_cents DESC, p.id DESC',
+      updated: 'p.updated_at DESC, p.id DESC',
+      enquiries: 'enquiry_count DESC, p.updated_at DESC',
+      price_asc: 'p.price_min_cents IS NULL, p.price_min_cents ASC, p.id DESC',
+      price_desc: 'p.price_max_cents IS NULL, p.price_max_cents DESC, p.id DESC',
       name: 'p.title COLLATE NOCASE ASC',
     }[sort] ?? 'p.created_at DESC, p.id DESC';
-
-  const countSql = `SELECT COUNT(*) AS n FROM products p ${join} ${whereSql}`;
-  const listSql = `${BASE_SELECT} ${join} ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`;
+  const extra = sort === 'enquiries' || o.includeUnpublished ? `, ${ENQUIRY_COUNT} AS enquiry_count` : '';
+  const select = BASE_SELECT.replace('AS image_key', `AS image_key${extra}`);
   const offset = (o.page - 1) * o.pageSize;
   const [count, rows] = await db.batch([
-    db.prepare(countSql).bind(...params),
-    db.prepare(listSql).bind(...params, o.pageSize, offset),
+    db.prepare(`SELECT COUNT(*) AS n FROM products p ${f.join} ${f.where}`).bind(...f.params),
+    db.prepare(`${select} ${f.join} ${f.where} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...f.params, o.pageSize, offset),
   ]);
   const total = (count.results[0] as { n: number }).n;
   return {
@@ -77,6 +110,95 @@ export async function listProducts(db: D1Database, o: ListOptions) {
     sort,
   };
 }
+
+/** Product ids matching admin filters (for "apply to all matching"). */
+export async function matchingIds(db: D1Database, o: ListOptions, limit = 5000) {
+  const f = filters({ ...o, includeUnpublished: true });
+  const { results } = await db.prepare(`SELECT p.id FROM products p ${f.join} ${f.where} LIMIT ?`).bind(...f.params, limit).all<{ id: number }>();
+  return results.map((r) => r.id);
+}
+
+/** Product counts per category for the current search and filters (category itself ignored). */
+export async function categoryCounts(db: D1Database, o: ListOptions): Promise<Map<number, number>> {
+  const f = filters(o, true);
+  const { results } = await db
+    .prepare(`SELECT p.category_id AS id, COUNT(*) AS n FROM products p ${f.join} ${f.where} GROUP BY p.category_id`)
+    .bind(...f.params)
+    .all<{ id: number | null; n: number }>();
+  return new Map(results.filter((r) => r.id !== null).map((r) => [r.id as number, r.n]));
+}
+
+/* ---------------- Typo correction ---------------- */
+
+// Words customers might type, built from product titles, categories and option values.
+// Cached per Worker isolate for a few minutes; rebuilt lazily.
+let vocab: { words: string[]; at: number } | null = null;
+const VOCAB_TTL = 5 * 60 * 1000;
+
+async function vocabulary(db: D1Database) {
+  if (vocab && Date.now() - vocab.at < VOCAB_TTL) return vocab.words;
+  const [titles, cats, opts] = await db.batch([
+    db.prepare('SELECT title AS t FROM products WHERE published = 1 LIMIT 20000'),
+    db.prepare('SELECT name AS t FROM categories'),
+    db.prepare("SELECT DISTINCT option1 || ' ' || option2 AS t FROM product_variants LIMIT 5000"),
+  ]);
+  const set = new Set<string>();
+  for (const r of [...titles.results, ...cats.results, ...opts.results] as { t: string }[]) {
+    for (const w of tokenize(r.t ?? '')) if (w.length >= 3 && !/^\d+$/.test(w)) set.add(w);
+  }
+  vocab = { words: [...set], at: Date.now() };
+  return vocab.words;
+}
+
+/** Edit distance with adjacent transpositions ("vsae" -> "vase" is 1). Stops early past `max`. */
+function distance(a: string, b: string, max: number) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    let rowMin = Infinity;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      rowMin = Math.min(rowMin, d[i][j]);
+    }
+    if (rowMin > max) return max + 1;
+  }
+  return d[a.length][b.length];
+}
+
+/**
+ * Suggests a corrected query when a search finds nothing, e.g. "vaze" -> "vase".
+ * Words that already appear in the catalog are kept as typed. Returns null if nothing changes.
+ */
+export async function correctQuery(db: D1Database, q: string): Promise<string | null> {
+  const words = await vocabulary(db);
+  const known = (t: string) => words.some((w) => w.startsWith(t) || (t.length > 4 && t.startsWith(w)));
+  let changed = false;
+  const out = tokenize(q).map((t) => {
+    if (t.length < 3 || /^\d+$/.test(t) || known(t)) return t;
+    const max = t.length <= 5 ? 1 : 2;
+    let best: string | null = null;
+    let bestD = max + 1;
+    for (const w of words) {
+      const dd = Math.min(distance(t, w, max), w.length > t.length ? distance(t, w.slice(0, t.length), max) + 1 : max + 1);
+      if (dd < bestD) {
+        bestD = dd;
+        best = w;
+        if (dd === 0) break;
+      }
+    }
+    if (best && bestD <= max) {
+      changed = true;
+      return best;
+    }
+    return t;
+  });
+  return changed ? out.join(' ') : null;
+}
+
+/* ---------------- Single products ---------------- */
 
 export async function featuredProducts(db: D1Database, limit = 8) {
   const { results } = await db
@@ -118,6 +240,14 @@ export async function productImages(db: D1Database, productId: number) {
     .prepare('SELECT * FROM product_images WHERE product_id = ? ORDER BY sort, id')
     .bind(productId)
     .all<ProductImage>();
+  return results;
+}
+
+export async function productVariants(db: D1Database, productId: number) {
+  const { results } = await db
+    .prepare('SELECT * FROM product_variants WHERE product_id = ? ORDER BY sort, id')
+    .bind(productId)
+    .all<Variant>();
   return results;
 }
 

@@ -49,3 +49,4 @@ export const IconGlobe = (p: P) => svg(<><circle cx="12" cy="12" r="9" /><path d
 
 export const contactIcon = (m: string, size = 20) =>
   m === 'whatsapp' ? <IconWhatsapp size={size} /> : m === 'call' ? <IconPhone size={size} /> : m === 'sms' ? <IconSms size={size} /> : <IconMail size={size} />;
+export const IconUpload = (p: P) => svg(<><path d="M12 15V3" /><path d="m7.5 7.5 4.5-4.5 4.5 4.5" /><path d="M5 20h14" /></>, p);

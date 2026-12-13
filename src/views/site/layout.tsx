@@ -1,10 +1,10 @@
 import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
 import type { Settings } from '../../lib/types';
-import { contactLinks, mediaUrl, onColor } from '../../lib/util';
+import { contactLinks, mediaUrl, onColor, shareImage } from '../../lib/util';
 import { IconDownload, IconGrid, IconHome, IconSearch, IconStore, contactIcon } from '../icons';
 
-export const ASSET_VERSION = '7';
+export const ASSET_VERSION = '8';
 
 export function Monogram({ s, size = 40 }: { s: Settings; size?: number }) {
   if (s.logoKey) return <img class="brand-logo" src={mediaUrl(s.logoKey)} alt="" width={size} height={size} />;
@@ -29,12 +29,19 @@ type LayoutProps = {
   children: Child;
   q?: string;
   canonical?: string;
+  /** Keep search-result pages out of search engines. */
+  noindex?: boolean;
+  ogType?: 'website' | 'product';
+  /** Extra tags for <head>, e.g. product price metadata. */
+  head?: Child;
 };
 
-export function Layout({ s, title, description, image, nav = '', children, q = '', canonical }: LayoutProps) {
+export function Layout({ s, title, description, image, nav = '', children, q = '', canonical, noindex, ogType = 'website', head }: LayoutProps) {
   const fullTitle = title ? `${title} | ${s.storeName}` : `${s.storeName}: ${s.tagline}`;
   const desc = description || s.tagline;
   const links = contactLinks(s);
+  // Pages without their own picture share the store icon (WhatsApp and Facebook need a raster image).
+  if (!image && canonical) image = shareImage(new URL(canonical).origin, s);
   return (
     <>
       {raw('<!DOCTYPE html>')}
@@ -51,11 +58,17 @@ export function Layout({ s, title, description, image, nav = '', children, q = '
           <meta name="apple-mobile-web-app-capable" content="yes" />
           <meta name="mobile-web-app-capable" content="yes" />
           <meta name="apple-mobile-web-app-title" content={s.storeName} />
-          <meta property="og:title" content={fullTitle} />
+          {noindex && <meta name="robots" content="noindex, follow" />}
+          <meta property="og:site_name" content={s.storeName} />
+          <meta property="og:title" content={title ?? s.storeName} />
           <meta property="og:description" content={desc} />
-          <meta property="og:type" content="website" />
+          <meta property="og:type" content={ogType} />
+          {canonical && <meta property="og:url" content={canonical} />}
           {image && <meta property="og:image" content={image} />}
+          {image && <meta property="og:image:alt" content={title ?? s.storeName} />}
+          <meta name="twitter:card" content={image && !image.endsWith('/icon-512.png') ? 'summary_large_image' : 'summary'} />
           {canonical && <link rel="canonical" href={canonical} />}
+          {head}
           <link rel="preload" href="/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin="" />
           <link rel="preload" href="/fonts/albert-400.woff2" as="font" type="font/woff2" crossorigin="" />
           <link rel="stylesheet" href={`/styles.css?v=${ASSET_VERSION}`} />
@@ -102,7 +115,7 @@ export function Layout({ s, title, description, image, nav = '', children, q = '
                   <ul>
                     {links.map((l) => (
                       <li>
-                        <a href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener">
+                        <a href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener" data-track={l.method}>
                           {contactIcon(l.method, 18)} {l.method === 'call' ? s.phone : l.method === 'email' ? s.email : l.label}
                         </a>
                       </li>

@@ -134,3 +134,17 @@ export function parseMoney(v: unknown): number | null {
   const n = Math.round(parseFloat(s) * 100);
   return Number.isFinite(n) ? n : null;
 }
+
+/** A raster image for link previews. WhatsApp, Facebook and X don't show SVG, so placeholders fall back to the app icon. */
+export function shareImage(origin: string, s: Pick<Settings, 'icon512Key'>, key?: string | null): string {
+  if (key && !key.startsWith('ph:') && !/\.svg$/i.test(key)) return origin + mediaUrl(key);
+  return origin + (s.icon512Key ? mediaUrl(s.icon512Key) : '/icons/icon-512.png');
+}
+
+/** "$45.00", or "From $45.00" when options have different prices. */
+export function formatPriceRange(p: { price_min_cents: number | null; price_max_cents: number | null; price_cents: number | null }, s: Pick<Settings, 'currency' | 'locale'>) {
+  const min = p.price_min_cents ?? p.price_cents;
+  const max = p.price_max_cents ?? min;
+  if (min !== null && max !== null && max > min) return `From ${formatPrice(min, s)}`;
+  return formatPrice(min, s);
+}

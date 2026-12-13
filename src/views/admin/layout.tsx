@@ -74,8 +74,9 @@ export function AdminLayout({ s, title, section, notice, error, children, action
   );
 }
 
-export function AuthPage({ s, mode, error, next }: { s: Settings; mode: 'login' | 'setup'; error?: string; next?: string }) {
+export function AuthPage({ s, mode, error, next, setup: setupMode }: { s: Settings; mode: 'login' | 'setup'; error?: string; next?: string; setup?: 'token' | 'open' | 'blocked' }) {
   const setup = mode === 'setup';
+  const blocked = setup && setupMode === 'blocked';
   return (
     <AdminShell s={s} title={setup ? 'Create admin account' : 'Log in'}>
       <body class="auth">
@@ -91,11 +92,24 @@ export function AuthPage({ s, mode, error, next }: { s: Settings; mode: 'login' 
               : 'Log in to manage products, branding and contact details.'}
           </p>
           {error && <div class="alert alert-err" role="alert">{error}</div>}
+          {blocked ? (
+            <div class="alert alert-err" role="alert">
+              <p>Setup is locked until a setup token is saved, so nobody else can claim this store before you do.</p>
+              <p>In your project folder, run <code>npx wrangler secret put SETUP_TOKEN</code>, enter any long random value, then reload this page.</p>
+            </div>
+          ) : (
           <form method="post" class="form">
             {next && <input type="hidden" name="next" value={next} />}
+            {setup && setupMode === 'token' && (
+              <label class="field">
+                <span>Setup token</span>
+                <input type="password" name="token" required autocomplete="off" autofocus />
+                <small class="muted">The value you saved with <code>wrangler secret put SETUP_TOKEN</code>.</small>
+              </label>
+            )}
             <label class="field">
               <span>Email</span>
-              <input type="email" name="email" required autocomplete="username" autofocus />
+              <input type="email" name="email" required autocomplete="username" autofocus={!(setup && setupMode === 'token')} />
             </label>
             <label class="field">
               <span>Password</span>
@@ -104,6 +118,7 @@ export function AuthPage({ s, mode, error, next }: { s: Settings; mode: 'login' 
             </label>
             <button class="btn btn-brand btn-lg btn-block" type="submit">{setup ? 'Create account' : 'Log in'}</button>
           </form>
+          )}
           <a class="link small" href="/">Back to the store</a>
         </main>
       </body>

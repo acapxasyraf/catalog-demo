@@ -23,11 +23,14 @@
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * scale);
     c.height = Math.round(img.naturalHeight * scale);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    const blob = (await toBlob(c, 'image/webp', 0.86)) || (await toBlob(c, 'image/jpeg', 0.86));
-    if (!blob || blob.size >= file.size) return file;
-    const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
-    return new File([blob], file.name.replace(/\.\w+$/, '') + '.' + ext, { type: blob.type });
+    const ctx = c.getContext('2d');
+    // JPEG, not WebP: WhatsApp and some mail apps skip WebP link previews. White behind transparent PNGs.
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await toBlob(c, 'image/jpeg', 0.86);
+    if (!blob || (scale === 1 && blob.size >= file.size)) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
   }
 
   function setFiles(input, files) {
@@ -130,6 +133,144 @@
   // ----- Confirmations -----
   $$('form[data-confirm]').forEach((f) => f.addEventListener('submit', (e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
   $$('[data-confirm-click]').forEach((b) => b.addEventListener('click', (e) => { if (!confirm(b.dataset.confirmClick)) e.preventDefault(); }));
+
+  // ----- Product options (variants) editor -----
+  const vbox = $('[data-variants]');
+  if (vbox) {
+    const toggle = $('[data-variants-toggle]', vbox);
+    const on = $('[data-variants-on]', vbox);
+    const off = $('[data-variants-off]', vbox);
+    const body = $('[data-variant-body]', vbox);
+    const tpl = $('[data-variant-template]', vbox);
+    const n1 = $('[data-opt1-name]', vbox);
+    const n2 = $('[data-opt2-name]', vbox);
+    const baseStock = $('[data-base-stock]');
+    const optStock = $('[data-options-stock]');
+    const addRow = (o1 = '', o2 = '') => {
+      const row = tpl.content.firstElementChild.cloneNode(true);
+      $('[name=v_opt1]', row).value = o1;
+      $('[name=v_opt2]', row).value = o2;
+      body.append(row);
+      return row;
+    };
+    const sync = () => {
+      const enabled = toggle.checked;
+      on.hidden = !enabled;
+      off.hidden = enabled;
+      if (baseStock) baseStock.hidden = enabled;
+      if (optStock) optStock.hidden = !enabled;
+      // Turning options off clears the name, which tells the server to drop the options on save.
+      n1.required = enabled;
+      if (!enabled) { n1.dataset.saved = n1.value; n1.value = ''; }
+      else if (!n1.value && n1.dataset.saved) n1.value = n1.dataset.saved;
+      const has2 = !!n2.value.trim();
+      $$('[data-opt2-col]', vbox).forEach((el) => (el.hidden = !has2));
+      $('[data-opt1-head]', vbox).textContent = n1.value.trim() || 'Option 1';
+      $('[data-opt2-head]', vbox).textContent = n2.value.trim() || 'Option 2';
+      $('[data-gen1-label]', vbox).textContent = `${n1.value.trim() || 'First option'} values`;
+      $('[data-gen2-label]', vbox).textContent = `${n2.value.trim() || 'Second option'} values`;
+      if (enabled && !body.children.length) addRow();
+    };
+    toggle.addEventListener('change', () => { sync(); if (toggle.checked) n1.focus(); });
+    [n1, n2].forEach((i) => i.addEventListener('input', sync));
+    $('[data-variant-add]', vbox).addEventListener('click', () => $('[name=v_opt1]', addRow()).focus());
+    vbox.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-variant-remove]');
+      if (b) b.closest('tr').remove();
+    });
+    $('[data-generate]', vbox).addEventListener('click', () => {
+      const split = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
+      const a = split($('[data-gen1]', vbox).value);
+      const b = split($('[data-gen2]', vbox).value);
+      if (!a.length) { $('[data-gen1]', vbox).focus(); return; }
+      if (b.length && !n2.value.trim()) n2.value = 'Colour';
+      const have = new Set($$('tr', body).map((r) => `${$('[name=v_opt1]', r).value}|${$('[name=v_opt2]', r).value}`));
+      // Drop the single empty starter row before adding real ones.
+      $$('tr', body).forEach((r) => { if (!$('[name=v_opt1]', r).value && !$('[name=v_opt2]', r).value && !$('[name=v_id]', r).value) r.remove(); });
+      for (const x of a) for (const y of b.length ? b : ['']) if (!have.has(`${x}|${y}`)) addRow(x, y);
+      $('details.generate', vbox).open = false;
+      sync();
+    });
+    sync();
+  }
+
+  // ----- Bulk edits on the product list -----
+  const bulk = $('form[data-bulk]');
+  if (bulk) {
+    const items = () => $$('[data-bulk-item]');
+    const all = $('[data-bulk-all]', bulk);
+    const count = $('[data-bulk-count]', bulk);
+    const actions = $('[data-bulk-actions]', bulk);
+    const scope = $('[data-bulk-scope]', bulk);
+    const action = $('[data-bulk-action]', bulk);
+    const totalText = count.textContent;
+    const update = () => {
+      const n = items().filter((i) => i.checked).length;
+      const every = n > 0 && n === items().length;
+      all.checked = every;
+      all.indeterminate = n > 0 && !every;
+      const whole = scope && every && $('input', scope).checked;
+      count.textContent = n ? `${whole ? totalText.replace(/\D.*/, '') : n} selected` : totalText;
+      actions.classList.toggle('is-active', n > 0);
+      if (scope) { scope.hidden = !every; if (!every) $('input', scope).checked = false; }
+    };
+    all.addEventListener('change', () => { items().forEach((i) => (i.checked = all.checked)); update(); });
+    document.addEventListener('change', (e) => { if (e.target.matches('[data-bulk-item]') || (scope && scope.contains(e.target))) update(); });
+    action.addEventListener('change', () => $$('[data-bulk-for]', bulk).forEach((el) => (el.hidden = el.dataset.bulkFor !== action.value)));
+    bulk.addEventListener('submit', (e) => {
+      const n = items().filter((i) => i.checked).length;
+      if (!n || !action.value) { e.preventDefault(); (n ? action : all).focus(); return; }
+      if (action.value === 'delete' && !confirm(bulk.dataset.confirmDelete)) e.preventDefault();
+    });
+    update();
+  }
+
+  // ----- CSV import: save in small steps so each request stays inside Cloudflare's limits -----
+  const imp = $('[data-import]');
+  if (imp) {
+    const start = $('[data-import-start]', imp);
+    const prog = $('[data-import-progress]', imp);
+    const bar = $('[data-import-bar]', imp);
+    const status = $('[data-import-status]', imp);
+    const result = $('[data-import-result]', imp);
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    start && start.addEventListener('click', async () => {
+      start.disabled = true;
+      start.hidden = true;
+      prog.hidden = false;
+      const sum = { created: 0, updated: 0, failed: 0, errors: [], warnings: [] };
+      let offset = 0;
+      let fatal = '';
+      while (offset !== null) {
+        let res;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const r = await fetch('/admin/import/apply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: imp.dataset.import, offset }) });
+            res = await r.json();
+            if (!r.ok) { fatal = res.error || 'The import stopped.'; }
+            break;
+          } catch { await new Promise((ok) => setTimeout(ok, 800 * (attempt + 1))); }
+        }
+        if (!res) fatal = 'Lost the connection. Products saved so far are kept; upload the file again to finish.';
+        if (fatal) break;
+        ['created', 'updated', 'failed'].forEach((k) => (sum[k] += res[k]));
+        sum.errors.push(...res.errors);
+        sum.warnings.push(...res.warnings);
+        offset = res.next;
+        const pct = Math.round((res.done / res.total) * 100);
+        bar.style.width = pct + '%';
+        status.textContent = `Saved ${res.done} of ${res.total} rows`;
+      }
+      prog.hidden = true;
+      result.hidden = false;
+      result.innerHTML =
+        (fatal ? `<p class="alert alert-err">${esc(fatal)}</p>` : '') +
+        `<p class="import-done"><strong>${sum.created}</strong> added, <strong>${sum.updated}</strong> updated${sum.failed ? `, <strong>${sum.failed}</strong> skipped` : ''}.</p>` +
+        (sum.errors.length ? `<ul class="import-errs">${sum.errors.map((e) => `<li>Row ${e.line}: ${esc(e.message)}</li>`).join('')}</ul>` : '') +
+        (sum.warnings.length ? `<ul class="import-warns">${sum.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '') +
+        `<a class="btn btn-brand" href="/admin/products?sort=updated">See products</a>`;
+    });
+  }
 
   // ----- Filters submit on change -----
   $$('form[data-autosubmit] select').forEach((sel) => sel.addEventListener('change', () => sel.form.requestSubmit()));

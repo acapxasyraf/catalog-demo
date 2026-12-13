@@ -41,15 +41,24 @@ const cats = [
   { name: 'Candles & scent', slug: 'candles-scent', nouns: [['pillar candle', 'candle'], ['jar candle', 'candle'], ['taper candle set', 'candle'], ['travel candle', 'candle']], price: [14, 58], mats: ['Soy wax', 'Beeswax', 'Coconut wax'] },
 ];
 const adjectives = ['Speckled', 'Ridged', 'Ash-glazed', 'Matte', 'Celadon', 'Crackle', 'Hand-thrown', 'Sandstone', 'Pebble', 'Tidewater', 'Moss', 'Salt', 'Dune', 'Harbour', 'Amber', 'Inkwell', 'Rainy', 'Copper', 'Chalk', 'Kelp', 'Driftwood', 'Juniper', 'Fig', 'Clay', 'Indigo', 'Saffron'];
-const workshops = ['Batu Clay Studio', 'Lantern Row Works', 'Sungai Weavers', 'North Pier Pottery', 'Little Kiln', 'Fernhouse Candles', 'Oakhand Lamps', 'Loom & Lime'];
+// Who makes what: each category draws from workshops that plausibly make it.
+const workshops = {
+  ceramics: ['Batu Clay Studio', 'North Pier Pottery', 'Little Kiln'],
+  lighting: ['Oakhand Lamps', 'Lantern Row Works'],
+  'baskets-storage': ['Sungai Weavers', 'Loom & Lime'],
+  textiles: ['Loom & Lime', 'Sungai Weavers'],
+  'kitchen-dining': ['Little Kiln', 'Batu Clay Studio', 'North Pier Pottery'],
+  'candles-scent': ['Fernhouse Candles'],
+};
 const care = { vase: 'Hand wash. Watertight.', bowl: 'Dishwasher safe. Microwave safe.', plate: 'Dishwasher safe. Microwave safe.', mug: 'Dishwasher safe.', lamp: 'Wipe with a dry cloth. Uses an E27 bulb (not included).', basket: 'Keep dry. Brush off dust.', cushion: 'Machine wash cold. Line dry.', candle: 'Trim wick to 5 mm before each burn.' };
 
 const out = [];
-out.push('DELETE FROM product_images; DELETE FROM products; DELETE FROM categories; DELETE FROM settings;');
+out.push("DELETE FROM enquiries; DELETE FROM product_variants; DELETE FROM product_images; DELETE FROM products; DELETE FROM categories; DELETE FROM settings WHERE key = 'store';");
 out.push(`INSERT INTO settings (key, value) VALUES ('store', ${q(JSON.stringify(settings))});`);
 cats.forEach((c, i) => out.push(`INSERT INTO categories (id, name, slug, sort) VALUES (${i + 1}, ${q(c.name)}, ${q(c.slug)}, ${i + 1});`));
 
 const used = new Set();
+const products = [];
 let id = 0;
 const TARGET = 184;
 while (id < TARGET) {
@@ -63,7 +72,7 @@ while (id < TARGET) {
   id++;
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const mat = pick(c.mats);
-  const ws = pick(workshops);
+  const ws = pick(workshops[c.slug]);
   const priceDollars = Math.round(c.price[0] + R() * (c.price[1] - c.price[0]));
   const price = id % 29 === 0 ? null : priceDollars * 100 + (R() < 0.5 ? 0 : 50);
   const compare = price && R() < 0.12 ? Math.round(price * 1.25 / 100) * 100 : null;
@@ -75,10 +84,54 @@ while (id < TARGET) {
   const specs = [['Material', mat], ['Size', kind === 'cushion' ? `${40 + Math.round(R() * 20)} × ${40 + Math.round(R() * 20)} cm` : `${height} cm tall`], ['Made by', ws], ['Care', care[kind]]];
   const sku = `${c.slug.slice(0, 3).toUpperCase()}-${String(1000 + id)}`;
   const daysAgo = Math.floor(R() * 160);
+
+  // Some products come in options: cushions by size and colour, mugs by glaze, candles by size.
+  let opt1 = '', opt2 = '', variants = [];
+  const base = price;
+  if (kind === 'cushion' && noun === 'cushion cover' && base) {
+    opt1 = 'Size'; opt2 = 'Colour';
+    const sizes = [['45 × 45 cm', 0], ['50 × 50 cm', 600], ['60 × 60 cm', 1400]];
+    const colours = R() < 0.5 ? ['Sand', 'Ink', 'Moss'] : ['Oat', 'Rust'];
+    for (const [sz, extra] of sizes) for (const col of colours) variants.push({ o1: sz, o2: col, price: base + extra, sku: `${sku}-${sz.slice(0, 2)}${col.slice(0, 2).toUpperCase()}` });
+  } else if (kind === 'mug' && base) {
+    opt1 = 'Glaze';
+    for (const g of ['Speckled white', 'Celadon', 'Ink blue', 'Rust']) variants.push({ o1: g, o2: '', price: null, sku: `${sku}-${g.slice(0, 2).toUpperCase()}` });
+  } else if (kind === 'candle' && noun !== 'taper candle set' && base) {
+    opt1 = 'Size';
+    [['Small, 25 hours', 0], ['Medium, 45 hours', 800], ['Large, 70 hours', 1600]].forEach(([sz, extra]) => variants.push({ o1: sz, o2: '', price: base + extra, sku: `${sku}-${sz[0]}` }));
+  }
+  const RANK = { in_stock: 0, low_stock: 1, preorder: 2, out_of_stock: 3 };
+  variants.forEach((v) => (v.avail = R() < 0.15 ? 'out_of_stock' : R() < 0.15 ? 'low_stock' : 'in_stock'));
+  const avail = variants.length ? variants.reduce((a, v) => (RANK[v.avail] < RANK[a] ? v.avail : a), 'out_of_stock') : availability;
+  const prices = variants.length ? variants.map((v) => v.price ?? base) : [price];
+  const pmin = prices[0] === null ? null : Math.min(...prices);
+  const pmax = prices[0] === null ? null : Math.max(...prices);
   out.push(
-    `INSERT INTO products (id, slug, title, summary, description, price_cents, compare_cents, category_id, sku, availability, featured, published, specs, created_at, updated_at) VALUES (${id}, ${q(slug)}, ${q(title)}, ${q(summary)}, ${q(description)}, ${price ?? 'NULL'}, ${compare ?? 'NULL'}, ${ci + 1}, ${q(sku)}, ${q(availability)}, ${featured}, ${id % 37 === 0 ? 0 : 1}, ${q(JSON.stringify(specs))}, datetime('now', '-${daysAgo} days', '-${Math.floor(R() * 1440)} minutes'), datetime('now', '-${Math.floor(daysAgo / 2)} days'));`,
+    `INSERT INTO products (id, slug, title, summary, description, price_cents, compare_cents, category_id, sku, availability, featured, published, specs, option1_name, option2_name, price_min_cents, price_max_cents, created_at, updated_at) VALUES (${id}, ${q(slug)}, ${q(title)}, ${q(summary)}, ${q(description)}, ${price ?? 'NULL'}, ${variants.length ? 'NULL' : (compare ?? 'NULL')}, ${ci + 1}, ${q(sku)}, ${q(avail)}, ${featured}, ${id % 37 === 0 ? 0 : 1}, ${q(JSON.stringify(specs))}, ${q(opt1)}, ${q(opt2)}, ${pmin ?? 'NULL'}, ${pmax ?? 'NULL'}, datetime('now', '-${daysAgo} days', '-${Math.floor(R() * 1440)} minutes'), datetime('now', '-${Math.floor(daysAgo / 2)} days'));`,
   );
-  const n = 1 + Math.floor(R() * 4);
-  for (let j = 0; j < n; j++) out.push(`INSERT INTO product_images (product_id, key, alt, sort) VALUES (${id}, ${q(`ph:${kind}-${id * 11 + j}`)}, ${q(title)}, ${j});`);
+  const n = variants.length && kind === 'mug' ? 4 : 1 + Math.floor(R() * 4);
+  for (let j = 0; j < n; j++) out.push(`INSERT INTO product_images (id, product_id, key, alt, sort) VALUES (${id * 10 + j}, ${id}, ${q(`ph:${kind}-${id * 11 + j}`)}, ${q(title)}, ${j});`);
+  variants.forEach((v, j) => {
+    const img = kind === 'mug' ? id * 10 + j : 'NULL';
+    out.push(`INSERT INTO product_variants (product_id, option1, option2, price_cents, sku, availability, image_id, sort) VALUES (${id}, ${q(v.o1)}, ${q(v.o2)}, ${v.price ?? 'NULL'}, ${q(v.sku)}, ${q(v.avail)}, ${img}, ${j});`);
+  });
+  products.push({ id, published: id % 37 !== 0 });
 }
+
+// About 300 contact-button taps over the last 30 days, skewed towards a few popular products.
+const live = products.filter((p) => p.published);
+const popular = live.filter(() => R() < 0.12);
+const methods = [['whatsapp', 0.58], ['call', 0.16], ['email', 0.16], ['sms', 0.10]];
+const method = () => { let x = R(); for (const [m, w] of methods) { if ((x -= w) < 0) return m; } return 'whatsapp'; };
+const rows = [];
+for (let d = 29; d >= 0; d--) {
+  const weekday = (new Date(Date.now() - d * 864e5).getUTCDay() + 6) % 7;
+  const n = Math.round((weekday >= 5 ? 14 : 8) + R() * 6 + (29 - d) * 0.15);
+  for (let i = 0; i < n; i++) {
+    const p = R() < 0.55 ? pick(popular) : pick(live);
+    rows.push(`(${p.id}, ${q(method())}, ${q(`seed${Math.floor(R() * 1e9).toString(16)}`)}, datetime('now', '-${d} days', '-${Math.floor(R() * 600)} minutes'))`);
+  }
+}
+for (let i = 0; i < rows.length; i += 100) out.push(`INSERT INTO enquiries (product_id, method, visitor, created_at) VALUES ${rows.slice(i, i + 100).join(', ')};`);
+
 console.log(out.join('\n'));

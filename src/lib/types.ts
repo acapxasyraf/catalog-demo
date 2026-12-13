@@ -3,6 +3,8 @@ export type Env = {
   MEDIA: R2Bucket;
   ASSETS: Fetcher;
   PAGE_SIZE: string;
+  /** One-time secret required to create the first admin account on a deployed site. */
+  SETUP_TOKEN?: string;
 };
 
 export type ContactMethod = 'whatsapp' | 'call' | 'sms' | 'email';
@@ -69,6 +71,10 @@ export type ProductRow = {
   description: string;
   price_cents: number | null;
   compare_cents: number | null;
+  price_min_cents: number | null;
+  price_max_cents: number | null;
+  option1_name: string;
+  option2_name: string;
   category_id: number | null;
   category_name?: string | null;
   category_slug?: string | null;
@@ -80,6 +86,25 @@ export type ProductRow = {
   created_at: string;
   updated_at: string;
   image_key?: string | null;
+  enquiry_count?: number;
 };
 
-export type ProductImage = { id: number; product_id: number; key: string; alt: string; sort: number };
+export type ProductImage = { id: number; product_id: number; key: string; alt: string; sort: number; source_url?: string };
+
+export type Variant = {
+  id: number;
+  product_id: number;
+  option1: string;
+  option2: string;
+  price_cents: number | null;
+  compare_cents: number | null;
+  sku: string;
+  availability: string;
+  image_id: number | null;
+  sort: number;
+};
+
+export const CONTACT_METHODS = ['whatsapp', 'call', 'sms', 'email'] as const;
+
+export type AdminUser = { id: number; email: string };
+export type AppEnv = { Bindings: Env; Variables: { settings: Settings; user: AdminUser } };

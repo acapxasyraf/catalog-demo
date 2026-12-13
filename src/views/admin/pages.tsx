@@ -1,37 +1,125 @@
-import type { Category, ProductImage, ProductRow, Settings } from '../../lib/types';
-import { AVAILABILITY, formatPrice, mediaUrl, parseSpecs } from '../../lib/util';
-import { IconExternal, IconPlus, IconSearch, IconTrash } from '../icons';
+import type { EnquiryStats } from '../../lib/enquiries';
+import { ADMIN_SORTS } from '../../lib/products';
+import type { Category, ProductImage, ProductRow, Settings, Variant } from '../../lib/types';
+import { AVAILABILITY, formatPriceRange, mediaUrl, parseSpecs } from '../../lib/util';
+import { IconDownload, IconExternal, IconPlus, IconSearch, IconTrash, IconUpload, contactIcon } from '../icons';
 import { Pagination } from '../site/components';
 import { AdminLayout } from './layout';
 
-export function Dashboard({ s, stats, recent, notice }: { s: Settings; stats: { total: number; published: number; drafts: number; featured: number; categories: number }; recent: ProductRow[]; notice?: string }) {
+type DashStats = { total: number; published: number; drafts: number; out_of_stock: number; no_photo: number };
+
+const METHOD_LABEL: Record<string, string> = { whatsapp: 'WhatsApp', call: 'Calls', sms: 'SMS', email: 'Email' };
+
+function EnquiryChart({ daily }: { daily: EnquiryStats['daily'] }) {
+  const max = Math.max(1, ...daily.map((d) => d.n));
+  const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return (
+    <figure class="chart" aria-label="Enquiries per day, last 30 days">
+      <div class="chart-plot">
+        <span class="chart-max" aria-hidden="true">{max}</span>
+        {daily.map((d) => (
+          <div class="chart-col" tabindex={0} aria-label={`${fmt(d.day)}: ${d.n} ${d.n === 1 ? 'enquiry' : 'enquiries'}`}>
+            <div class="chart-bar" style={`height:${(d.n / max) * 100}%`}></div>
+            <span class="chart-tip" role="tooltip">{fmt(d.day)}<strong>{d.n}</strong></span>
+          </div>
+        ))}
+      </div>
+      <figcaption class="chart-axis" aria-hidden="true">
+        <span>{fmt(daily[0].day)}</span>
+        <span>Today</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+export function Dashboard({ s, stats, recent, enquiries, notice }: { s: Settings; stats: DashStats; recent: ProductRow[]; enquiries: EnquiryStats; notice?: string }) {
   const missing: [string, string][] = [];
   if (!s.logoKey) missing.push(['Upload your logo', '/admin/settings#branding']);
   if (!s.whatsapp && !s.phone && !s.email) missing.push(['Add contact details so customers can reach you', '/admin/settings#contact']);
   if (!s.about) missing.push(['Write a short description of your store', '/admin/settings#details']);
+  const attention: [number, string, string][] = (
+    [
+      [stats.out_of_stock, 'out of stock but still shown', '/admin/products?status=out_of_stock'],
+      [stats.drafts, 'hidden from the store', '/admin/products?status=draft'],
+      [stats.no_photo, 'without a photo', '/admin/products?sort=updated'],
+    ] as [number, string, string][]
+  ).filter(([n]) => n > 0);
+  const diff = enquiries.total - enquiries.previous;
   return (
     <AdminLayout s={s} title="Overview" section="dashboard" notice={notice} actions={<a class="btn btn-brand" href="/admin/products/new"><IconPlus size={18} /> Add product</a>}>
-      <div class="stats">
-        <a class="stat" href="/admin/products"><strong>{stats.total}</strong><span>Products</span></a>
-        <a class="stat" href="/admin/products?status=published"><strong>{stats.published}</strong><span>Visible in store</span></a>
-        <a class="stat" href="/admin/products?status=draft"><strong>{stats.drafts}</strong><span>Hidden drafts</span></a>
-        <a class="stat" href="/admin/products?status=featured"><strong>{stats.featured}</strong><span>Featured</span></a>
-        <a class="stat" href="/admin/categories"><strong>{stats.categories}</strong><span>Categories</span></a>
-      </div>
-      {missing.length > 0 && (
+      <p class="summary-line">
+        <strong>{stats.published}</strong> products in your store
+        {stats.drafts > 0 && <>, <strong>{stats.drafts}</strong> hidden</>}.
+      </p>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Enquiries, last 30 days</h2>
+          <a class="link" href="/admin/products?sort=enquiries">Products by enquiries</a>
+        </div>
+        <p class="enq-total">
+          <strong>{enquiries.total}</strong> taps on your contact buttons
+          {enquiries.previous > 0 ? (
+            <span class="muted">
+              {' '}({diff === 0 ? 'same as' : diff > 0 ? `${diff} more than` : `${-diff} fewer than`} the 30 days before)
+            </span>
+          ) : null}
+        </p>
+        {enquiries.total > 0 ? (
+          <div class="enq-grid">
+            <EnquiryChart daily={enquiries.daily} />
+            <ul class="enq-methods" aria-label="By contact method">
+              {Object.entries(enquiries.byMethod).map(([m, n]) => (
+                <li>
+                  <span class="enq-icon">{contactIcon(m, 18)}</span>
+                  <span>{METHOD_LABEL[m]}</span>
+                  <strong>{n}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p class="muted">When customers tap WhatsApp, Call, SMS or Email on a product, it shows up here.</p>
+        )}
+        {enquiries.top.length > 0 && (
+          <>
+            <h3 class="sub-h">Most asked about</h3>
+            <ol class="toplist">
+              {enquiries.top.map((t) => (
+                <li>
+                  <a href={`/admin/products/${t.id}`}>
+                    <img src={mediaUrl(t.image_key)} alt="" width={40} height={40} loading="lazy" />
+                    <span class="toplist-title">{t.title}</span>
+                    <span class="muted toplist-split">
+                      {Object.entries(t.byMethod).sort((a, b) => b[1] - a[1]).map(([m, n]) => `${METHOD_LABEL[m]} ${n}`).join(', ')}
+                    </span>
+                    <strong class="toplist-n">{t.n}</strong>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+
+      {(attention.length > 0 || missing.length > 0) && (
         <section class="panel">
-          <h2>Finish setting up</h2>
+          <h2>Needs attention</h2>
           <ul class="todo">
+            {attention.map(([n, label, href]) => (
+              <li><a href={href}>{n} {n === 1 ? 'product' : 'products'} {label}</a></li>
+            ))}
             {missing.map(([label, href]) => (
               <li><a href={href}>{label}</a></li>
             ))}
           </ul>
         </section>
       )}
+
       <section class="panel">
         <div class="panel-head">
           <h2>Recently updated</h2>
-          <a class="link" href="/admin/products">All products</a>
+          <a class="link" href="/admin/products?sort=updated">All products</a>
         </div>
         <ProductTable s={s} items={recent} />
       </section>
@@ -39,23 +127,33 @@ export function Dashboard({ s, stats, recent, notice }: { s: Settings; stats: { 
   );
 }
 
-function ProductTable({ s, items }: { s: Settings; items: ProductRow[] }) {
-  if (!items.length) return <p class="muted">No products yet. <a class="link" href="/admin/products/new">Add your first product</a>.</p>;
+function ProductTable({ s, items, selectable = false }: { s: Settings; items: ProductRow[]; selectable?: boolean }) {
+  if (!items.length) return <p class="muted ptable-empty">No products match. <a class="link" href="/admin/products/new">Add a product</a> or <a class="link" href="/admin/import">import a spreadsheet</a>.</p>;
   return (
-    <ul class="ptable">
+    <ul class={`ptable${selectable ? ' is-selectable' : ''}`}>
       {items.map((p) => (
         <li>
+          {selectable && (
+            <label class="ptable-check">
+              <input type="checkbox" name="ids" value={p.id} form="bulk" aria-label={`Select ${p.title}`} data-bulk-item />
+            </label>
+          )}
           <a class="ptable-row" href={`/admin/products/${p.id}`}>
             <img src={mediaUrl(p.image_key)} alt="" width={56} height={56} loading="lazy" />
             <span class="ptable-main">
               <strong>{p.title}</strong>
-              <span class="muted">{p.category_name ?? 'No category'}{p.sku ? `, ${p.sku}` : ''}</span>
+              <span class="muted">
+                {p.category_name ?? 'No category'}
+                {p.option1_name ? `, ${p.option2_name ? `${p.option1_name} and ${p.option2_name.toLowerCase()}` : p.option1_name} options` : ''}
+                {p.sku ? `, ${p.sku}` : ''}
+              </span>
             </span>
-            <span class="ptable-price">{formatPrice(p.price_cents, s)}</span>
+            <span class="ptable-price">{formatPriceRange(p, s)}</span>
             <span class="ptable-badges">
-              {p.published ? <span class="badge badge-ok">Visible</span> : <span class="badge">Draft</span>}
+              {p.published ? <span class="badge badge-ok">Visible</span> : <span class="badge">Hidden</span>}
               {p.featured ? <span class="badge badge-brand">Featured</span> : null}
               {p.availability !== 'in_stock' && <span class="badge badge-warn">{AVAILABILITY[p.availability]}</span>}
+              {(p.enquiry_count ?? 0) > 0 && <span class="badge" title="Enquiries in the last 30 days">{p.enquiry_count} {p.enquiry_count === 1 ? 'enquiry' : 'enquiries'}</span>}
             </span>
           </a>
         </li>
@@ -64,41 +162,130 @@ function ProductTable({ s, items }: { s: Settings; items: ProductRow[] }) {
   );
 }
 
-export function ProductsList({ s, url, q, status, categoryId, categories, result, notice }: { s: Settings; url: URL; q: string; status: string; categoryId: number | null; categories: Category[]; result: { items: ProductRow[]; total: number; page: number; pages: number }; notice?: string }) {
+type ListFilters = { q: string; status: string; categoryId: number | null; sort: string };
+
+export function ProductsList({ s, url, filters, categories, result, notice }: { s: Settings; url: URL; filters: ListFilters; categories: Category[]; result: { items: ProductRow[]; total: number; page: number; pages: number }; notice?: string }) {
   return (
-    <AdminLayout s={s} title="Products" section="products" notice={notice} actions={<a class="btn btn-brand" href="/admin/products/new"><IconPlus size={18} /> Add product</a>}>
+    <AdminLayout
+      s={s}
+      title="Products"
+      section="products"
+      notice={notice}
+      actions={
+        <>
+          <a class="btn btn-ghost" href="/admin/import"><IconUpload size={18} /> Import</a>
+          <a class="btn btn-ghost" href="/admin/products/export.csv"><IconDownload size={18} /> Export</a>
+          <a class="btn btn-brand" href="/admin/products/new"><IconPlus size={18} /> Add product</a>
+        </>
+      }
+    >
       <form class="admin-filter" method="get" data-autosubmit>
         <label class="field-search">
           <IconSearch size={18} />
-          <input type="search" name="q" value={q} placeholder="Search title, description or code" aria-label="Search products" />
+          <input type="search" name="q" value={filters.q} placeholder="Search title, description, code or option" aria-label="Search products" />
         </label>
         <select name="status" aria-label="Status">
-          <option value="" selected={!status}>All statuses</option>
-          <option value="published" selected={status === 'published'}>Visible</option>
-          <option value="draft" selected={status === 'draft'}>Drafts</option>
-          <option value="featured" selected={status === 'featured'}>Featured</option>
+          <option value="" selected={!filters.status}>All statuses</option>
+          <option value="published" selected={filters.status === 'published'}>Visible</option>
+          <option value="draft" selected={filters.status === 'draft'}>Hidden</option>
+          <option value="featured" selected={filters.status === 'featured'}>Featured</option>
+          <option value="out_of_stock" selected={filters.status === 'out_of_stock'}>Out of stock</option>
         </select>
         <select name="category" aria-label="Category">
           <option value="">All categories</option>
           {categories.map((c) => (
-            <option value={c.id} selected={c.id === categoryId}>{c.name}</option>
+            <option value={c.id} selected={c.id === filters.categoryId}>{c.name}</option>
+          ))}
+        </select>
+        <select name="sort" aria-label="Sort by">
+          {Object.entries(ADMIN_SORTS).map(([k, v]) => (
+            <option value={k} selected={(filters.sort || 'newest') === k}>{v}</option>
           ))}
         </select>
       </form>
-      <p class="muted">{result.total} {result.total === 1 ? 'product' : 'products'}</p>
+
+      <form method="post" action="/admin/products/bulk" id="bulk" class="bulkbar" data-bulk data-confirm-delete="Delete the selected products and their photos? This cannot be undone.">
+        <input type="hidden" name="f_q" value={filters.q} />
+        <input type="hidden" name="f_status" value={filters.status} />
+        <input type="hidden" name="f_category" value={filters.categoryId ?? ''} />
+        <input type="hidden" name="f_sort" value={filters.sort} />
+        <label class="bulk-all">
+          <input type="checkbox" data-bulk-all aria-label="Select all on this page" />
+          <span data-bulk-count>{result.total} {result.total === 1 ? 'product' : 'products'}</span>
+        </label>
+        <div class="bulk-actions" data-bulk-actions>
+          {result.total > result.items.length && (
+            <label class="check bulk-scope" hidden data-bulk-scope>
+              <input type="checkbox" name="scope" value="all" /> Apply to all {result.total} matching products
+            </label>
+          )}
+          <select name="action" aria-label="Action for selected products" data-bulk-action>
+            <option value="">Choose an action…</option>
+            <option value="publish">Show in store</option>
+            <option value="unpublish">Hide from store</option>
+            <option value="feature">Feature on home page</option>
+            <option value="unfeature">Stop featuring</option>
+            <option value="availability">Set availability…</option>
+            <option value="category">Move to category…</option>
+            <option value="delete">Delete</option>
+          </select>
+          <select name="availability" aria-label="Availability" hidden data-bulk-for="availability">
+            {Object.entries(AVAILABILITY).map(([k, v]) => <option value={k}>{v}</option>)}
+          </select>
+          <select name="category_id" aria-label="Category" hidden data-bulk-for="category">
+            <option value="">No category</option>
+            {categories.map((c) => <option value={c.id}>{c.name}</option>)}
+          </select>
+          <button class="btn btn-outline" type="submit">Apply</button>
+        </div>
+      </form>
+
       <section class="panel panel-flush">
-        <ProductTable s={s} items={result.items} />
+        <ProductTable s={s} items={result.items} selectable />
       </section>
       <Pagination page={result.page} pages={result.pages} baseUrl={url} />
     </AdminLayout>
   );
 }
 
-export function ProductForm({ s, p, images, categories, error, notice }: { s: Settings; p: Partial<ProductRow> | null; images: ProductImage[]; categories: Category[]; error?: string; notice?: string }) {
+type EditVariant = Pick<Variant, 'id' | 'option1' | 'option2' | 'price_cents' | 'sku' | 'availability' | 'image_id'>;
+
+function VariantRow({ v, images, money }: { v: EditVariant | null; images: ProductImage[]; money: (c: number | null | undefined) => string }) {
+  return (
+    <tr data-variant-row>
+      <td>
+        <input type="hidden" name="v_id" value={v?.id ? String(v.id) : ''} />
+        <input name="v_opt1" value={v?.option1 ?? ''} aria-label="First option value" placeholder="e.g. Large" />
+      </td>
+      <td data-opt2-col>
+        <input name="v_opt2" value={v?.option2 ?? ''} aria-label="Second option value" placeholder="e.g. Blue" />
+      </td>
+      <td><input name="v_price" inputmode="decimal" value={money(v?.price_cents)} aria-label="Price" placeholder="Base" /></td>
+      <td>
+        <select name="v_avail" aria-label="Availability">
+          {Object.entries(AVAILABILITY).map(([k, label]) => <option value={k} selected={(v?.availability ?? 'in_stock') === k}>{label}</option>)}
+        </select>
+      </td>
+      <td><input name="v_sku" value={v?.sku ?? ''} aria-label="SKU" /></td>
+      <td>
+        <select name="v_image" aria-label="Photo">
+          <option value="">Main</option>
+          {images.map((img, i) => <option value={img.id} selected={v?.image_id === img.id}>Photo {i + 1}</option>)}
+        </select>
+      </td>
+      <td>
+        <button type="button" class="btn btn-ghost btn-icon danger" data-variant-remove aria-label="Remove this option"><IconTrash size={18} /></button>
+      </td>
+    </tr>
+  );
+}
+
+export function ProductForm({ s, p, images, variants, categories, enquiries, error, notice }: { s: Settings; p: Partial<ProductRow> | null; images: ProductImage[]; variants: EditVariant[]; categories: Category[]; enquiries?: { total: number; byMethod: Record<string, number> }; error?: string; notice?: string }) {
   const isNew = !p?.id;
   const specs = parseSpecs(p?.specs ?? '[]');
   const specText = specs.map(([k, v]) => `${k}: ${v}`).join('\n');
   const money = (c: number | null | undefined) => (c === null || c === undefined ? '' : (c / 100).toFixed(2));
+  const hasOptions = !!p?.option1_name || variants.length > 0;
   return (
     <AdminLayout
       s={s}
@@ -140,6 +327,7 @@ export function ProductForm({ s, p, images, categories, error, notice }: { s: Se
                 {images.map((img, i) => (
                   <li>
                     <img src={mediaUrl(img.key)} alt="" width={140} height={140} />
+                    <span class="img-n">Photo {i + 1}</span>
                     <label class="radio"><input type="radio" name="cover" value={img.id} checked={i === 0} /> Main photo</label>
                     <label class="check check-danger"><input type="checkbox" name="remove_image" value={img.id} /> Remove</label>
                   </li>
@@ -147,15 +335,71 @@ export function ProductForm({ s, p, images, categories, error, notice }: { s: Se
               </ul>
             )}
             <label class="dropzone">
-              <input type="file" name="images" accept="image/*" multiple data-compress="1600" />
+              <input type="file" name="images" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple data-compress="1600" />
               <span><IconPlus size={20} /> Add photos</span>
-              <small class="muted">JPG, PNG or WebP. Large photos are resized to 1600 px before upload.</small>
+              <small class="muted">Large photos are resized to 1600 px and saved as JPG before upload, so they also show in WhatsApp link previews.</small>
             </label>
             <ul class="img-preview" data-preview></ul>
+          </section>
+
+          <section class="panel" data-variants>
+            <div class="panel-head">
+              <h2>Options</h2>
+              <label class="switch switch-sm"><input type="checkbox" data-variants-toggle checked={hasOptions} /> <span>This product comes in options</span></label>
+            </div>
+            <p class="muted small" data-variants-off hidden={hasOptions}>Turn this on for products sold in different sizes, colours or materials. Each option gets its own price, stock and photo.</p>
+            <div data-variants-on hidden={!hasOptions}>
+              <div class="field-row">
+                <label class="field"><span>First option name</span><input name="option1_name" value={p?.option1_name ?? ''} placeholder="Size" maxlength={40} data-opt1-name /></label>
+                <label class="field"><span>Second option name (optional)</span><input name="option2_name" value={p?.option2_name ?? ''} placeholder="Colour" maxlength={40} data-opt2-name /></label>
+              </div>
+              <details class="generate">
+                <summary>Create every combination</summary>
+                <div class="field-row">
+                  <label class="field"><span data-gen1-label>{p?.option1_name || 'First option'} values</span><input data-gen1 placeholder="Small, Medium, Large" /></label>
+                  <label class="field"><span data-gen2-label>{p?.option2_name || 'Second option'} values</span><input data-gen2 placeholder="Sand, Ink" /></label>
+                </div>
+                <button type="button" class="btn btn-outline" data-generate>Add combinations</button>
+              </details>
+              <div class="vtable-wrap">
+                <table class="vtable">
+                  <thead>
+                    <tr>
+                      <th data-opt1-head>{p?.option1_name || 'Option 1'}</th>
+                      <th data-opt2-col data-opt2-head>{p?.option2_name || 'Option 2'}</th>
+                      <th>Price</th>
+                      <th>Availability</th>
+                      <th>SKU</th>
+                      <th>Photo</th>
+                      <th><span class="sr-only">Remove</span></th>
+                    </tr>
+                  </thead>
+                  <tbody data-variant-body>
+                    {variants.map((v) => <VariantRow v={v} images={images} money={money} />)}
+                  </tbody>
+                </table>
+              </div>
+              <template data-variant-template><VariantRow v={null} images={images} money={money} /></template>
+              <button type="button" class="btn btn-ghost" data-variant-add><IconPlus size={18} /> Add an option</button>
+              <p class="muted small">Leave a price empty to use the base price. To pick a photo for a new upload, save first.</p>
+            </div>
           </section>
         </div>
 
         <div class="form-col form-col-side">
+          {enquiries && (
+            <section class="panel">
+              <h2>Enquiries</h2>
+              {enquiries.total > 0 ? (
+                <p>
+                  <strong>{enquiries.total}</strong> in the last 30 days
+                  <span class="muted"> ({Object.entries(enquiries.byMethod).map(([m, n]) => `${METHOD_LABEL[m]} ${n}`).join(', ')})</span>
+                </p>
+              ) : (
+                <p class="muted">No contact-button taps in the last 30 days.</p>
+              )}
+            </section>
+          )}
           <section class="panel">
             <h2>Visibility</h2>
             <label class="switch"><input type="checkbox" name="published" value="1" checked={isNew || !!p?.published} /> <span>Show in store</span></label>
@@ -166,14 +410,14 @@ export function ProductForm({ s, p, images, categories, error, notice }: { s: Se
             <div class="field-row">
               <label class="field">
                 <span>Price ({s.currency})</span>
-                <input name="price" inputmode="decimal" value={money(p?.price_cents)} placeholder="Leave empty for “Price on request”" />
+                <input name="price" inputmode="decimal" value={money(p?.price_cents)} placeholder="Empty = on request" />
               </label>
               <label class="field">
                 <span>Was (optional)</span>
                 <input name="compare" inputmode="decimal" value={money(p?.compare_cents)} />
               </label>
             </div>
-            <label class="field">
+            <label class="field" data-base-stock hidden={hasOptions}>
               <span>Availability</span>
               <select name="availability">
                 {Object.entries(AVAILABILITY).map(([k, v]) => (
@@ -181,6 +425,7 @@ export function ProductForm({ s, p, images, categories, error, notice }: { s: Se
                 ))}
               </select>
             </label>
+            <p class="muted small" data-options-stock hidden={!hasOptions}>Stock is set for each option.</p>
             <label class="field">
               <span>Product code (SKU)</span>
               <input name="sku" maxlength={60} value={p?.sku ?? ''} />
@@ -280,7 +525,7 @@ export function SettingsPage({ s, notice, error }: { s: Settings; notice?: strin
             </div>
             <div>
               <label class="btn btn-outline file-btn">
-                <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-logo-input />
+                <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" data-logo-input />
                 Upload logo
               </label>
               {s.logoKey && <label class="check check-danger"><input type="checkbox" name="remove_logo" value="1" /> Remove logo</label>}

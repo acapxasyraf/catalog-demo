@@ -55,27 +55,91 @@
 
     // ----- Product gallery -----
     const gallery = $('[data-gallery]');
+    let showPhoto = () => {};
     if (gallery) {
       const track = $('.gallery-track', gallery);
       const thumbs = $$('.gallery-thumbs button', gallery);
-      const select = (i) => thumbs.forEach((t, j) => t.setAttribute('aria-selected', String(i === j)));
-      thumbs.forEach((t) =>
-        t.addEventListener('click', () => {
-          const i = Number(t.dataset.index);
-          track.scrollTo({ left: track.clientWidth * i });
-          select(i);
-        }),
-      );
+      const mark = (i) => thumbs.forEach((t, j) => (i === j ? t.setAttribute('aria-current', 'true') : t.removeAttribute('aria-current')));
+      showPhoto = (i, smooth = true) => {
+        track.scrollTo({ left: track.clientWidth * i, behavior: smooth ? 'smooth' : 'instant' });
+        mark(i);
+      };
+      thumbs.forEach((t) => t.addEventListener('click', () => showPhoto(Number(t.dataset.index))));
+      const start = Number(gallery.dataset.start) || 0;
+      if (start > 0) requestAnimationFrame(() => showPhoto(start, false));
       let raf;
       track.addEventListener('scroll', () => {
         cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => select(Math.round(track.scrollLeft / track.clientWidth)));
+        raf = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
       });
       track.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowRight') track.scrollBy({ left: track.clientWidth });
         if (e.key === 'ArrowLeft') track.scrollBy({ left: -track.clientWidth });
       });
     }
+
+    // ----- Product options: switch without a page load -----
+    const data = $('#variant-data');
+    const article = $('article[data-product-id]');
+    if (data && article) {
+      const { variants } = JSON.parse(data.textContent);
+      let current = variants.find((v) => String(v.id) === article.dataset.variantId) || variants[0];
+      const target = (which, value) =>
+        which === 1
+          ? variants.find((v) => v.o1 === value && v.o2 === current.o2) || variants.find((v) => v.o1 === value)
+          : variants.find((v) => v.o2 === value && v.o1 === current.o1) || variants.find((v) => v.o2 === value);
+      const set = (key, fn) => $$(`[data-v="${key}"]`).forEach(fn);
+      const apply = (v, fromHistory) => {
+        current = v;
+        article.dataset.variantId = v.id;
+        set('price', (el) => { el.textContent = v.price; el.classList.toggle('price-ask', v.ask); });
+        set('compare', (el) => { el.textContent = v.compare; el.hidden = !v.compare; });
+        set('stock', (el) => { el.textContent = v.availLabel; el.className = `stock stock-${v.avail}`; });
+        set('sku', (el) => (el.textContent = v.sku || ''));
+        set('sku-line', (el) => (el.hidden = !v.sku));
+        $$('[data-opt-current="1"]').forEach((el) => (el.textContent = v.o1));
+        $$('[data-opt-current="2"]').forEach((el) => (el.textContent = v.o2));
+        $$('a[data-track]').forEach((a) => { if (v.links[a.dataset.track]) a.href = v.links[a.dataset.track]; });
+        $$('[data-share]').forEach((b) => (b.dataset.url = v.url));
+        $$('.opt-btn').forEach((b) => {
+          const which = Number(b.dataset.opt);
+          const t = target(which, b.dataset.value);
+          const mine = which === 1 ? v.o1 : v.o2;
+          if (b.dataset.value === mine) b.setAttribute('aria-current', 'true');
+          else b.removeAttribute('aria-current');
+          if (!t) return;
+          b.href = `?v=${t.id}`;
+          b.classList.toggle('is-out', t.avail === 'out_of_stock');
+          b.classList.toggle('is-other', which === 1 ? t.o2 !== v.o2 : t.o1 !== v.o1);
+        });
+        if (v.image >= 0) showPhoto(v.image);
+        if (!fromHistory) history.replaceState(null, '', `?v=${v.id}`);
+      };
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('.opt-btn');
+        if (!b || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        const t = target(Number(b.dataset.opt), b.dataset.value);
+        if (!t) return;
+        e.preventDefault();
+        apply(t);
+      });
+    }
+
+    // ----- Count contact-button taps (no cookies; the server keeps a daily hashed visitor id) -----
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest('a[data-track]');
+      if (!a) return;
+      const payload = JSON.stringify({
+        product_id: article ? Number(article.dataset.productId) : null,
+        variant_id: article && article.dataset.variantId ? Number(article.dataset.variantId) : null,
+        method: a.dataset.track,
+      });
+      try {
+        if (!navigator.sendBeacon || !navigator.sendBeacon('/api/enquiry', new Blob([payload], { type: 'text/plain' }))) {
+          fetch('/api/enquiry', { method: 'POST', body: payload, keepalive: true }).catch(() => {});
+        }
+      } catch {}
+    });
 
     // ----- Share -----
     $$('[data-share]').forEach((btn) =>
@@ -95,7 +159,7 @@
     );
 
     // ----- Filters submit on change -----
-    $$('form[data-autosubmit] select').forEach((sel) => sel.addEventListener('change', () => sel.form.requestSubmit()));
+    $$('form[data-autosubmit] .field-sort select, form.admin-filter select').forEach((sel) => sel.addEventListener('change', () => sel.form.requestSubmit()));
 
     // ----- Search tab focuses the field when already on the listing -----
     const tab = $('[data-search-tab]');

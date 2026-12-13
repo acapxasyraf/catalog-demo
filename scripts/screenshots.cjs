@@ -7,6 +7,8 @@ const path = require('path');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8787';
 const OUT = path.join(__dirname, '..', 'screenshots');
 const ADMIN = { email: 'owner@example.com', password: 'demo-password-123' };
+const SETUP_TOKEN = process.env.SETUP_TOKEN || 'local-setup-token-123'; // matches .dev.vars
+const OPTIONS_SLUG = 'celadon-cushion-cover';
 const log = (...a) => console.log(...a);
 const assert = (c, m) => { if (!c) { console.error('ASSERTION FAILED:', m); process.exitCode = 1; } else log('  ok -', m); };
 
@@ -53,8 +55,11 @@ async function makeImage(browser, svgUrl, size, file) {
     ['01-home', '/'],
     ['02-all-products', '/products'],
     ['03-search-results', '/products?q=vase'],
-    ['04-category-page-2', '/products?category=textiles&page=2&sort=price_asc'],
+    ['03b-search-typo-corrected', '/products?q=vaze'],
+    ['03c-search-price-filters', '/products?q=vases&min=20&max=60&stock=1'],
+    ['04-category-page-2', '/products?category=lighting&page=2&sort=price_asc'],
     ['05-product-detail', '/p/crackle-tall-vase'],
+    ['05e-product-with-options', `/p/${OPTIONS_SLUG}`],
     ['06-about-seller', '/about'],
     ['07-search-no-results', '/products?q=zzxq'],
     ['08-offline', '/offline'],
@@ -98,6 +103,69 @@ async function makeImage(browser, svgUrl, size, file) {
     await page.close();
   }
 
+  // ---------- Product options ----------
+  log('\n# Product options');
+  {
+    const page = await desktop.newPage();
+    page.on('pageerror', (e) => console.error('  pageerror:', e.message));
+    await page.goto(`${BASE}/p/${OPTIONS_SLUG}`, { waitUntil: 'networkidle' });
+    const before = await page.textContent('[data-v="price"]');
+    await page.evaluate(() => (window.__noReload = true));
+    await page.click('.opt-btn[data-value="60 × 60 cm"]');
+    await page.waitForFunction(() => location.search.startsWith('?v='));
+    const after = await page.textContent('[data-v="price"]');
+    const still = await page.evaluate(() => window.__noReload === true);
+    const wa = decodeURIComponent(await page.getAttribute('.ask-buttons a[data-track="whatsapp"]', 'href'));
+    const vid = await page.evaluate(() => location.search);
+    log(`  price ${before} -> ${after}; WhatsApp: ${wa}`);
+    assert(still, 'Picking an option updates the page without reloading');
+    assert(before !== after, 'Price changes with the size');
+    assert(wa.includes(`/p/${OPTIONS_SLUG}${vid}`) && wa.includes('60 × 60 cm'), 'WhatsApp message names the option and links to it (?v=)');
+    await page.goto(`${BASE}/p/${OPTIONS_SLUG}${vid}`, { waitUntil: 'networkidle' });
+    assert((await page.textContent('[data-v="price"]')) === after, 'Opening the ?v= link shows the same option');
+    await shot(page, 'desktop', '05f-product-option-picked', { full: false });
+    await page.close();
+  }
+
+  // ---------- Search ----------
+  log('\n# Search');
+  {
+    const page = await desktop.newPage();
+    const count = async (u) => { await page.goto(BASE + u, { waitUntil: 'domcontentloaded' }); return page.locator('.grid .card').count(); };
+    for (const q of ['vases', 'lighting', 'ceramic', 'cushions']) assert((await count(`/products?q=${q}`)) > 0, `"${q}" finds products (plurals and stems)`);
+    await count('/products?q=vaze');
+    assert(!!(await page.$('.corrected')), '"vaze" is corrected to "vase"');
+    const all = await count('/products?q=vase');
+    const filtered = await count('/products?q=vase&min=20&max=60&stock=1');
+    assert(filtered > 0 && filtered < all, `Price and stock filters narrow results (${all} -> ${filtered})`);
+    await page.goto(BASE + '/products?q=vase', { waitUntil: 'domcontentloaded' });
+    const chipSum = (await page.$$eval('.chip-n', (els) => els.map((e) => Number(e.textContent)))).reduce((a, b) => a + b, 0);
+    const total = Number((await page.textContent('.listing-head')).match(/(\d+)\s+product/)?.[1]);
+    assert(chipSum === total, `Category counts follow the search (${chipSum} = ${total})`);
+    assert(!!(await page.$('meta[name=robots][content*=noindex]')), 'Search result pages are noindex');
+    await page.close();
+  }
+
+  // ---------- SEO ----------
+  log('\n# Sitemap and link previews');
+  {
+    const page = await desktop.newPage();
+    const robots = await (await page.request.get(BASE + '/robots.txt')).text();
+    assert(/Disallow: \/admin/.test(robots) && /Sitemap: .*\/sitemap\.xml/.test(robots), 'robots.txt blocks /admin and names the sitemap');
+    const index = await (await page.request.get(BASE + '/sitemap.xml')).text();
+    assert(index.includes('sitemap-products-1.xml'), 'Sitemap index lists product sitemaps');
+    const prod = await (await page.request.get(BASE + '/sitemap-products-1.xml')).text();
+    const n = (prod.match(/<loc>[^<]*\/p\//g) || []).length;
+    assert(n > 150, `Product sitemap lists ${n} products`);
+    await page.goto(BASE + '/p/crackle-tall-vase');
+    const og = await page.getAttribute('meta[property="og:image"]', 'content');
+    assert(og && !og.endsWith('.svg') && og.startsWith('http'), `og:image is an absolute raster image (${og})`);
+    await page.goto(BASE + '/products?category=lighting&page=2');
+    const canon = await page.getAttribute('link[rel=canonical]', 'href');
+    assert(canon.includes('category=lighting') && canon.includes('page=2'), `Canonical keeps category and page (${canon})`);
+    await page.close();
+  }
+
   // ---------- PWA installability (Chrome DevTools Protocol) ----------
   log('\n# PWA');
   {
@@ -131,13 +199,53 @@ async function makeImage(browser, svgUrl, size, file) {
   await a.goto(BASE + '/admin', { waitUntil: 'networkidle' });
   assert(a.url().endsWith('/admin/setup'), 'First visit redirects to account setup');
   await shot(a, 'desktop', '10-admin-setup');
+  await a.fill('input[name=token]', 'not-the-token');
+  await a.fill('input[name=email]', ADMIN.email);
+  await a.fill('input[name=password]', ADMIN.password);
+  await Promise.all([a.waitForNavigation(), a.click('button[type=submit]')]);
+  assert((await a.textContent('.alert-err')).includes('setup token is not correct'), 'Wrong setup token is refused');
+  await shot(a, 'desktop', '10b-admin-setup-wrong-token', { full: false });
+  await a.fill('input[name=token]', SETUP_TOKEN);
   await a.fill('input[name=email]', ADMIN.email);
   await a.fill('input[name=password]', ADMIN.password);
   await Promise.all([a.waitForNavigation(), a.click('button[type=submit]')]);
   assert(a.url().includes('/admin/settings'), 'Setup logs in and opens settings');
 
-  await a.goto(BASE + '/admin', { waitUntil: 'networkidle' });
+  // Contact taps are counted (mobile context has a normal browser user agent; headless ones are ignored as bots).
+  const enqTotal = async () => { await a.goto(BASE + '/admin', { waitUntil: 'networkidle' }); return Number(await a.textContent('.enq-total strong')); };
+  const t0 = await enqTotal();
+  {
+    const v = await mobile.newPage();
+    await v.goto(BASE + '/p/crackle-tall-vase', { waitUntil: 'networkidle' });
+    // Stop the browser from following wa.me / mailto, the page's own click handler still runs.
+    await v.evaluate(() => window.addEventListener('click', (e) => e.target.closest('a[data-track]') && e.preventDefault()));
+    await v.click('.ask-buttons a[data-track="whatsapp"]');
+    await v.waitForTimeout(800);
+    await v.click('.ask-buttons a[data-track="whatsapp"]');
+    await v.click('.ask-buttons a[data-track="email"]');
+    await v.waitForTimeout(1200);
+    await v.close();
+  }
+  const t1 = await enqTotal();
+  assert(t1 === t0 + 2, `Taps are counted, a quick repeat is not (${t0} -> ${t1})`);
   await shot(a, 'desktop', '12-admin-dashboard');
+  await a.hover('.chart-col:last-child');
+  await shot(a, 'desktop', '12b-admin-dashboard-chart-tooltip', { full: false });
+
+  // Bulk edit: hide two products, check, then show them again.
+  await a.goto(BASE + '/admin/products?q=lamp&status=published', { waitUntil: 'networkidle' });
+  const picked = await a.$$eval('[data-bulk-item]', (els) => els.slice(0, 2).map((e) => e.value));
+  for (const id of picked) await a.check(`[data-bulk-item][value="${id}"]`);
+  await a.selectOption('[data-bulk-action]', 'unpublish');
+  await shot(a, 'desktop', '13c-admin-products-bulk-selected', { full: false });
+  await Promise.all([a.waitForNavigation(), a.click('form[data-bulk] button[type=submit]')]);
+  assert((await a.textContent('.alert-ok')).includes('2'), 'Bulk edit reports 2 products changed');
+  const hidden = await Promise.all(picked.map(async (id) => (await a.request.get(`${BASE}/admin/products/${id}`)).text()));
+  assert(hidden.every((h) => /name="published" value="1"(?![^>]*checked)/.test(h)), 'Both products are now hidden');
+  await a.goto(BASE + '/admin/products?status=draft', { waitUntil: 'networkidle' });
+  for (const id of picked) await a.check(`[data-bulk-item][value="${id}"]`);
+  await a.selectOption('[data-bulk-action]', 'publish');
+  await Promise.all([a.waitForNavigation(), a.click('form[data-bulk] button[type=submit]')]);
   await a.goto(BASE + '/admin/products', { waitUntil: 'networkidle' });
   await shot(a, 'desktop', '13-admin-products');
   await a.goto(BASE + '/admin/products?q=lamp&status=published', { waitUntil: 'networkidle' });
@@ -153,6 +261,14 @@ async function makeImage(browser, svgUrl, size, file) {
   await a.fill('input[name=sku]', 'LIG-NEW1');
   await a.selectOption('select[name=category_id]', { label: 'Lighting' });
   await a.check('input[name=featured]');
+  await a.check('[data-variants-toggle]');
+  await a.fill('[data-opt1-name]', 'Shade size');
+  await a.click('details.generate summary');
+  await a.fill('[data-gen1]', '45 cm, 60 cm');
+  await a.click('[data-generate]');
+  const vrows = a.locator('[data-variant-body] tr');
+  assert((await vrows.count()) === 2, 'Generator adds one row per value');
+  await vrows.nth(1).locator('[name=v_price]').fill('229.00');
   await a.setInputFiles('input[name=images]', photo);
   await a.waitForSelector('[data-preview] li');
   await a.waitForFunction(() => !document.querySelector('.form-product button[type=submit]').disabled);
@@ -163,6 +279,42 @@ async function makeImage(browser, svgUrl, size, file) {
   assert(/\/admin\/products\/\d+/.test(a.url()), 'Product created');
   await shot(a, 'desktop', '14-admin-edit-product');
   const newId = a.url().match(/products\/(\d+)/)[1];
+
+  // ---------- CSV export and import ----------
+  log('\n# CSV');
+  {
+    const res = await a.request.get(BASE + '/admin/products/export.csv');
+    const csv = await res.text();
+    assert(res.ok() && res.headers()['content-type'].includes('text/csv'), 'Export downloads a CSV');
+    assert(csv.split('\n')[0].includes('option1_name') && csv.includes(OPTIONS_SLUG) && csv.includes('45 × 45 cm / '), 'Export includes options');
+    const tpl = await a.request.get(BASE + '/admin/products/template.csv');
+    assert(tpl.ok(), 'Template downloads');
+    const file = path.join(tmp, 'import.csv');
+    fs.writeFileSync(file, [
+      'slug,title,price,category,option1_name,option2_name,variants,images',
+      'crackle-tall-vase,Crackle tall vase,99.00,Ceramics,,,,ph:vase-500',
+      ',Tidal glaze espresso cup,16.00,Kitchen & dining,Glaze,,"White; ; in_stock; ESP-W | Ink; 18.00; low_stock; ESP-I",ph:mug-77|ph:mug-78',
+      ',Driftwood wall hook,24,Wall decor,,,,ph:basket-31',
+      ',,abc,Ceramics,,,,',
+    ].join('\n'));
+    await a.goto(BASE + '/admin/import', { waitUntil: 'networkidle' });
+    await shot(a, 'desktop', '19-admin-import');
+    await a.setInputFiles('input[name=file]', file);
+    await Promise.all([a.waitForNavigation(), a.click('.import-grid button[type=submit]')]);
+    const counts = await a.textContent('.import-counts');
+    assert(/2\s*new/.test(counts) && /1\s*update/.test(counts) && /1\s*row with problems/.test(counts), `Preview counts rows (${counts.replace(/\s+/g, ' ').trim()})`);
+    await shot(a, 'desktop', '20-admin-import-preview');
+    await a.click('[data-import-start]');
+    await a.waitForSelector('[data-import-result]:not([hidden])', { timeout: 30000 });
+    const done = await a.textContent('[data-import-result]');
+    assert(/2 added, 1 updated, 1 skipped/.test(done.replace(/\s+/g, ' ')), `Import applied (${done.replace(/\s+/g, ' ').trim().slice(0, 60)})`);
+    await shot(a, 'desktop', '21-admin-import-done');
+    const p1 = await a.request.get(BASE + '/p/tidal-glaze-espresso-cup');
+    const h1 = await p1.text();
+    assert(p1.ok() && h1.includes('data-value="Ink"') && h1.includes('$16.00'), 'Imported product has its options and price');
+    assert((await (await a.request.get(BASE + '/p/crackle-tall-vase')).text()).includes('$99.00'), 'Imported update changed the price');
+    assert((await (await a.request.get(BASE + '/products?category=wall-decor')).text()).includes('Driftwood wall hook'), 'Import created the new category');
+  }
 
   await a.goto(BASE + '/admin/categories', { waitUntil: 'networkidle' });
   await shot(a, 'desktop', '16-admin-categories');
@@ -175,8 +327,10 @@ async function makeImage(browser, svgUrl, size, file) {
   const pub = await desktop.newPage();
   await pub.goto(BASE + '/products?q=rattan pendant', { waitUntil: 'networkidle' });
   assert((await pub.textContent('.grid')).includes('Harbour rattan pendant lamp'), 'New product appears in search');
+  assert((await pub.textContent('.grid')).includes('From $189.00'), 'Card shows the lowest option price ("From $189.00")');
   await pub.click('text=Harbour rattan pendant lamp');
   await pub.waitForLoadState('networkidle');
+  assert((await pub.locator('.opt-btn').count()) === 2, 'Product page shows the two shade sizes');
   const img = await pub.getAttribute('.gallery-slide img', 'src');
   assert(img.startsWith('/media/products/'), `Uploaded photo is served from R2 (${img})`);
   await shot(pub, 'desktop', '05c-new-product-detail');
@@ -218,13 +372,14 @@ async function makeImage(browser, svgUrl, size, file) {
     ['14-admin-edit-product', `/admin/products/${newId}`],
     ['15-admin-add-product', '/admin/products/new'],
     ['16-admin-categories', '/admin/categories'],
+    ['19-admin-import', '/admin/import'],
     ['17-admin-settings', '/admin/settings'],
     ['18-admin-account', '/admin/account'],
   ]) {
     await m.goto(BASE + url, { waitUntil: 'networkidle' });
     await shot(m, 'mobile', name);
   }
-  for (const [name, url] of [['01c-home-after-rebrand', '/'], ['05d-product-after-rebrand', '/p/crackle-tall-vase']]) {
+  for (const [name, url] of [['01c-home-after-rebrand', '/'], ['05d-product-after-rebrand', '/p/crackle-tall-vase'], ['05g-options-after-rebrand', `/p/${OPTIONS_SLUG}`]]) {
     await m.goto(BASE + url, { waitUntil: 'networkidle' });
     await shot(m, 'mobile', name, { full: false });
   }

@@ -5,8 +5,8 @@ A product catalog with a public storefront and a seller admin, built as **one Cl
 | Layer | Cloudflare product |
 |---|---|
 | App server (pages, admin, API) | Workers + [Hono](https://hono.dev) with server-rendered JSX |
-| Database (products, settings, admin users) | D1 (SQLite) with FTS5 full-text search |
-| Uploaded photos and logo | R2 |
+| Database (products, options, enquiries, settings, admin users) | D1 (SQLite) with FTS5 full-text search |
+| Uploaded photos, logo, CSV files waiting to be imported | R2 |
 | CSS, JS, fonts, icons | Workers Static Assets (`public/`) |
 
 There is no separate frontend build. `wrangler deploy` ships everything.
@@ -15,19 +15,23 @@ There is no separate frontend build. `wrangler deploy` ships everything.
 
 **Public site**
 - Home: headline, large search box, categories, featured products, newest products, seller summary
-- Product listing: full-text search (prefix matching, ranked), category filter, sorting, pagination (24 per page)
+- Product listing: full-text search with stemming, so “vases” finds “vase” and “lighting” finds “lamp” products in the Lighting category; titles, summaries, codes, categories and option values are searched. A misspelt search with no results is corrected (“vaze” shows results for “vase”, with a link back). Price range and “hide out-of-stock” filters, category chips whose counts follow the search, sorting, pagination (24 per page)
 - Product page: swipeable photo gallery, price and stock, specifications, seller card, related products
-- Contact buttons, shown according to the admin's preferences: **WhatsApp, Call, SMS, Email**. WhatsApp, SMS and email messages include the product link (message text is editable in admin)
+- Product options (for example Size and Colour): each option has its own price, stock, product code and photo. Picking an option updates the price, stock, photo and contact links without reloading, and the address becomes `?v=<id>` so the link opens that option. Cards show “From $X” when options differ in price
+- Contact buttons, shown according to the admin's preferences: **WhatsApp, Call, SMS, Email**. WhatsApp, SMS and email messages include the product link and the chosen option (message text is editable in admin). Taps are counted for the admin dashboard: no cookies, no stored IP address (a daily-rotating hashed visitor id), bots ignored, repeats within 30 minutes ignored
 - Share button (native share sheet on phones, otherwise copies the link)
 - About-the-seller page: story, owner, address and map link, opening hours, contact, social links
 - Installable PWA: dynamic manifest using the store name, theme colour and logo, an install button, an iOS “Add to Home Screen” hint, and a service worker for offline use (visited pages and images keep working; other pages show an offline screen)
+- Sharing and search engines: link previews (Open Graph and Twitter tags with a PNG or JPEG image, never SVG), product structured data (price or price range), canonical links that keep the category and page, `noindex` on search and filter results, `/robots.txt`, and a sitemap index at `/sitemap.xml` with product sitemaps of 5,000 links each, including photos
 - Mobile-first: bottom tab bar, sticky contact bar on product pages, safe-area aware
 - Transitions: product photos animate from the grid into the product page (View Transitions API), a hero entrance animation, image fade-in, press feedback. `prefers-reduced-motion` is respected
 
 **Admin (`/admin`)**
-- First visit creates the admin account; then email and password login (PBKDF2 password hashing, server-side sessions, same-origin checks on every form)
-- Overview with counts and a setup checklist
-- Products: search, filter by status and category, paginated list; add, edit and delete; multiple photos (resized in the browser to 1600 px WebP before upload), choose the main photo, specifications, featured and hidden flags, stock status, "was" price
+- First visit creates the admin account, which needs the `SETUP_TOKEN` secret (see Deploy), so nobody else can claim a freshly deployed store; then email and password login (PBKDF2 password hashing, server-side sessions, same-origin checks on every form)
+- Overview: enquiries over the last 30 days (daily chart, split by WhatsApp, call, SMS and email, compared with the 30 days before) and the most-asked-about products; a “needs attention” list (out of stock, hidden, no photo, missing store details); recently updated products
+- Products: search, filter by status and category, sort (including by enquiries), paginated list; add, edit and delete; multiple photos (resized in the browser to 1600 px JPEG before upload, so they work in WhatsApp previews), choose the main photo, specifications, featured and hidden flags, stock status, "was" price; options with a generator that creates every combination (for example 3 sizes × 2 colours)
+- Bulk edits: tick products (or every product matching the current filter) to show, hide, feature, change stock, move category or delete
+- CSV export and import: download all products, edit them in Excel or Google Sheets, and upload again. The import shows a preview (new, updated, rows with problems) before saving anything, then saves in small steps with a progress bar. See *CSV format* below
 - Categories: add, rename, reorder, delete
 - Store settings: logo upload (also generates the app icons), theme colour (presets or any colour, with live preview), store name and tagline, home headline, about text, owner, address, hours, map link, currency and number format, WhatsApp, phone and email, which contact methods to show, the message template, and social links
 - Account: change password, log out
@@ -36,6 +40,7 @@ There is no separate frontend build. `wrangler deploy` ships everything.
 
 ```bash
 npm install
+cp .dev.vars.example .dev.vars   # sets SETUP_TOKEN for the local admin setup
 npm run db:migrate        # create tables in the local D1 database
 npm run db:seed           # optional: demo store with 184 products
 npm run dev               # http://localhost:8787  (admin: /admin)
@@ -54,18 +59,42 @@ npx wrangler login
 npx wrangler d1 create catalog-db          # copy the printed database_id into wrangler.jsonc
 npx wrangler r2 bucket create catalog-media
 npm run db:migrate:remote
+npx wrangler secret put SETUP_TOKEN        # type a long random value and keep it
 npm run deploy
 ```
 
-Then open `https://<your-worker>.workers.dev/admin` to create the admin account. Do this straight after deploying, because the first visitor to `/admin` becomes the admin. Use **Store settings** to replace the demo details, or skip `db:seed:remote` to start empty.
+Then open `https://<your-worker>.workers.dev/admin` and create the admin account; the form asks for the setup token. Without the secret, setup is locked on any address other than localhost. Once the account exists the token is no longer used, and you can delete it with `npx wrangler secret delete SETUP_TOKEN`. Use **Store settings** to replace the demo details, or skip `db:seed:remote` to start empty.
 
 To use your own domain, add it under the Worker's **Settings → Domains & Routes** in the Cloudflare dashboard.
+
+## CSV format
+
+Download **Products → Export** for a full example, or **Import → template** for an empty sheet. Only `title` is required for new products. A row with an `id`, or a `slug` that already exists, updates that product. **A column left out of the sheet keeps each product's current value**, so a sheet with just `slug` and `price` changes prices only. An empty cell in a column that is present clears that value.
+
+| Column | Format |
+|---|---|
+| `category` | Category name; a new name creates the category |
+| `price`, `compare_price` | `45` or `45.50`; empty price means “Price on request” |
+| `availability` | `in_stock`, `low_stock`, `out_of_stock` or `preorder` |
+| `featured`, `published` | `yes` or `no` |
+| `specs` | `Material: Stoneware \| Size: 18 cm` |
+| `images` | Photo addresses separated by `\|`; web addresses are downloaded into R2 (JPEG, PNG, WebP, GIF or AVIF, up to 10 MB) |
+| `option1_name`, `option2_name` | For example `Size` and `Colour` |
+| `variants` | Entries separated by `\|`, each `values; price; availability; SKU`, for example `Small / Blue; 45.00; in_stock; VAS-S-B \| Large / Blue; 65.00; low_stock; VAS-L-B`. An empty price uses the product price. Options that already exist (same values) keep their id and photo, so shared `?v=` links keep working |
+
+Files can have up to 2,000 rows (5 MB). Cells starting with `=`, `+`, `-` or `@` are exported with a leading apostrophe so spreadsheet apps do not run them as formulas.
+
+## Limits worth knowing
+
+- The Workers Free plan allows 50 database or storage calls per request. CSV imports and bulk edits are split into steps that stay under that, and enquiry counting uses 3 to 4 calls per tap.
+- Password hashing uses PBKDF2 with 100,000 iterations. That has not been measured on a deployed Worker. The Free plan's 10 ms CPU limit per request may be too tight for a login; if logins fail with a CPU-limit error, use the Paid plan or lower the iteration count in `src/lib/auth.ts`.
 
 ## Project layout
 
 ```
-src/index.tsx            routes: public pages, /media (R2), /manifest.webmanifest, /admin/*
-src/lib/                 auth, settings, product queries (FTS search + pagination), helpers
+src/index.tsx            app entry: settings middleware, security headers, error pages
+src/routes/              site.tsx (public pages, sitemaps, media), admin.tsx, api.ts (enquiry counter)
+src/lib/                 auth, settings, product queries and search, saving products, CSV, enquiries, media uploads
 src/views/site/          public pages (layout, home, listing, product, about)
 src/views/admin/         admin pages
 public/                  styles.css, admin.css, app.js, admin.js, sw.js, fonts, icons
