@@ -95,6 +95,8 @@ For changes to the template:
 For a store:
 
 - Change branding and content in the admin, not in code.
+- To give a store repository its own front page on GitHub, put it in `.github/README.md`. GitHub
+  shows that file in place of the root `README.md`, and template updates never touch it.
 - Code changes are possible, but every changed line can conflict with a later update. Keep them
   small, and if they would help other stores, make them in the template instead.
 
