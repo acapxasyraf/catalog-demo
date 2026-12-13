@@ -1,5 +1,5 @@
 import type { Category, ProductRow, Settings } from '../../lib/types';
-import { contactLinks, mediaUrl } from '../../lib/util';
+import { contactLinks, countProducts, mediaUrl } from '../../lib/util';
 import { IconSearch, contactIcon } from '../icons';
 import { ProductCard, ProductGrid } from './components';
 import { Layout, Monogram } from './layout';
@@ -15,7 +15,7 @@ export function HomePage({ s, featured, latest, categories, total, canonical }: 
           <p class="hero-lede">{s.heroText || s.tagline}</p>
           <form class="bigsearch" action="/products" role="search">
             <IconSearch size={22} />
-            <input type="search" name="q" placeholder={`Search ${total} products`} aria-label="Search products" autocomplete="off" />
+            <input type="search" name="q" placeholder={total > 1 ? `Search ${countProducts(total)}` : 'Search products'} aria-label="Search products" autocomplete="off" />
             <button class="btn btn-brand" type="submit">Search</button>
           </form>
           {categories.length > 0 && (
@@ -27,7 +27,7 @@ export function HomePage({ s, featured, latest, categories, total, canonical }: 
           )}
         </div>
         {shelf.length > 0 && (
-          <div class="shelf" aria-hidden="true">
+          <div class={`shelf shelf-n${shelf.length}`} aria-hidden="true">
             {shelf.map((p, i) => (
               <a class={`shelf-item shelf-${i}`} href={`/p/${p.slug}`} tabindex={-1}>
                 <img src={mediaUrl(p.image_key)} alt="" width={800} height={800} loading="eager" />
@@ -60,7 +60,7 @@ export function HomePage({ s, featured, latest, categories, total, canonical }: 
           </div>
           <ProductGrid items={latest} s={s} eagerCount={0} />
           <div class="center">
-            <a class="btn btn-outline btn-lg" href="/products">Browse all {total} products</a>
+            <a class="btn btn-outline btn-lg" href="/products">{total > 1 ? `Browse all ${countProducts(total)}` : 'Browse all products'}</a>
           </div>
         </section>
       )}

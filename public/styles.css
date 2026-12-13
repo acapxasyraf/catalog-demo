@@ -194,6 +194,11 @@ main { min-height: 60vh; }
 .shelf-0 { aspect-ratio: 4/5; }
 .shelf-1 { aspect-ratio: 4/5.4; }
 .shelf-2 { aspect-ratio: 1; }
+/* Fewer than three featured products: one wide photo, or two side by side. */
+.shelf-n1 { grid-template-columns: 1fr; }
+.shelf-n1 .shelf-0 { aspect-ratio: 4/3; }
+.shelf-n2 { grid-template-columns: 1fr 1fr; }
+.shelf-n2 .shelf-item { aspect-ratio: 4/5; }
 .shelf-board { position: absolute; left: -6%; right: -6%; bottom: 0; height: 14px; border-radius: 4px; background: var(--brand); }
 .shelf-board::after { content: ''; position: absolute; left: 3%; right: 3%; top: 14px; height: 10px; background: color-mix(in oklab, var(--brand) 25%, transparent); filter: blur(6px); border-radius: 50%; }
 @media (prefers-reduced-motion: no-preference) {

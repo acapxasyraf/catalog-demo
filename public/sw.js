@@ -1,12 +1,12 @@
 // Service worker: offline support and fast repeat visits.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const STATIC = `static-${VERSION}`;
 const PAGES = `pages-${VERSION}`;
 const IMAGES = `images-${VERSION}`;
 const PRECACHE = [
   '/offline',
-  `/styles.css?v=8`,
-  `/app.js?v=8`,
+  `/styles.css?v=9`,
+  `/app.js?v=9`,
   '/fonts/bricolage.woff2',
   '/fonts/albert-400.woff2',
   '/fonts/albert-600.woff2',

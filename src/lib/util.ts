@@ -13,10 +13,17 @@ export function slugify(s: string): string {
 export function formatPrice(cents: number | null | undefined, s: Pick<Settings, 'currency' | 'locale'>): string {
   if (cents === null || cents === undefined) return 'Price on request';
   try {
-    return new Intl.NumberFormat(s.locale || 'en-MY', { style: 'currency', currency: s.currency || 'MYR' }).format(cents / 100);
+    // Whole amounts drop the decimals (RM 235,000, not RM 235,000.00); others keep them (RM 48.90).
+    const whole = cents % 100 === 0;
+    return new Intl.NumberFormat(s.locale || 'en-MY', { style: 'currency', currency: s.currency || 'MYR', ...(whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}) }).format(cents / 100);
   } catch {
-    return `${s.currency} ${(cents / 100).toFixed(2)}`;
+    return `${s.currency} ${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
   }
+}
+
+/** "1 product", "24 products". */
+export function countProducts(n: number): string {
+  return `${n} ${n === 1 ? 'product' : 'products'}`;
 }
 
 /** URL for a stored image key. "ph:" keys are generated placeholder artwork. */

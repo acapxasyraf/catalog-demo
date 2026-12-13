@@ -1,5 +1,5 @@
 import type { Category, Settings } from '../../lib/types';
-import { contactLinks } from '../../lib/util';
+import { contactLinks, countProducts } from '../../lib/util';
 import { IconClock, IconGlobe, IconPin, IconUser, contactIcon } from '../icons';
 import { Paragraphs } from './components';
 import { Layout, Monogram } from './layout';
@@ -24,7 +24,7 @@ export function AboutPage({ s, categories, total, canonical }: { s: Settings; ca
           <section class="about-story">
             <h2>Our story</h2>
             {s.about ? <Paragraphs text={s.about} /> : <p class="muted">The seller has not written a description yet.</p>}
-            <a class="btn btn-brand btn-lg" href="/products">Browse {total} products</a>
+            <a class="btn btn-brand btn-lg" href="/products">Browse {countProducts(total)}</a>
           </section>
 
           <aside class="about-side">
