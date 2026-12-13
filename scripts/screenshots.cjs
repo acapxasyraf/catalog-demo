@@ -73,8 +73,17 @@ async function makeImage(browser, svgUrl, size, file) {
     for (const [name, url] of publicPages) {
       await page.goto(BASE + url, { waitUntil: 'networkidle' });
       await shot(page, dir, name);
+      if (dir === 'mobile') assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scrolling on a phone`);
     }
     if (dir === 'mobile') {
+      // A product with many photos: the thumbnail strip scrolls, the page does not widen.
+      await page.goto(BASE + `/p/${OPTIONS_SLUG}`, { waitUntil: 'networkidle' });
+      const wide = await page.evaluate(() => {
+        const strip = document.querySelector('.gallery-thumbs');
+        for (let i = 0; i < 20; i++) strip.append(strip.firstElementChild.cloneNode(true));
+        return document.documentElement.scrollWidth <= innerWidth && strip.scrollWidth > strip.clientWidth;
+      });
+      assert(wide, 'Product with 20+ photos fits a phone screen (thumbnails scroll sideways)');
       await page.goto(BASE + '/p/crackle-tall-vase', { waitUntil: 'networkidle' });
       await shot(page, dir, '05b-product-detail-screen', { full: false });
       await page.goto(BASE + '/', { waitUntil: 'networkidle' });

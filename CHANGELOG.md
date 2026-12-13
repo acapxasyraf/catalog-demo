@@ -2,6 +2,11 @@
 
 Template releases. Stores see their version on the admin Account page.
 
+## 1.1.2
+
+- Fix: on phones, a product with many photos (around ten or more) made the whole page wider
+  than the screen. The thumbnail strip now scrolls on its own.
+
 ## 1.1.1
 
 - Whole prices drop the decimals: RM 235,000 instead of RM 235,000.00. Prices with sen keep
