@@ -1,11 +1,13 @@
 import type { Category, ProductRow, Settings } from '../../lib/types';
-import { contactLinks, countProducts, mediaUrl } from '../../lib/util';
+import { contactLinks, mediaUrl } from '../../lib/util';
+import { words } from '../../lib/wording';
 import { IconSearch, contactIcon } from '../icons';
 import { ProductCard, ProductGrid } from './components';
 import { Layout, Monogram } from './layout';
 
 export function HomePage({ s, featured, latest, categories, total, canonical }: { s: Settings; featured: ProductRow[]; latest: ProductRow[]; categories: Category[]; total: number; canonical: string }) {
   const shelf = featured.slice(0, 3);
+  const w = words(s);
   const links = contactLinks(s);
   return (
     <Layout s={s} nav="home" canonical={canonical}>
@@ -15,7 +17,7 @@ export function HomePage({ s, featured, latest, categories, total, canonical }: 
           <p class="hero-lede">{s.heroText || s.tagline}</p>
           <form class="bigsearch" action="/products" role="search">
             <IconSearch size={22} />
-            <input type="search" name="q" placeholder={total > 1 ? `Search ${countProducts(total)}` : 'Search products'} aria-label="Search products" autocomplete="off" />
+            <input type="search" name="q" placeholder={total > 1 ? `Search ${w.count(total)}` : `Search ${w.many}`} aria-label={`Search ${w.many}`} autocomplete="off" />
             <button class="btn btn-brand" type="submit">Search</button>
           </form>
           {categories.length > 0 && (
@@ -60,7 +62,7 @@ export function HomePage({ s, featured, latest, categories, total, canonical }: 
           </div>
           <ProductGrid items={latest} s={s} eagerCount={0} />
           <div class="center">
-            <a class="btn btn-outline btn-lg" href="/products">{total > 1 ? `Browse all ${countProducts(total)}` : 'Browse all products'}</a>
+            <a class="btn btn-outline btn-lg" href="/products">{total > 1 ? `Browse all ${w.count(total)}` : `Browse all ${w.many}`}</a>
           </div>
         </section>
       )}

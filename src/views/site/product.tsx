@@ -1,6 +1,7 @@
 import { raw } from 'hono/html';
 import type { ProductImage, ProductRow, Settings, Variant } from '../../lib/types';
-import { AVAILABILITY, contactLinks, formatPrice, mediaUrl, parseSpecs, shareImage } from '../../lib/util';
+import { contactLinks, formatPrice, mediaUrl, parseSpecs, shareImage } from '../../lib/util';
+import { availabilityLabel, words } from '../../lib/wording';
 import { IconPin, IconShare, contactIcon } from '../icons';
 import { Paragraphs, ProductCard } from './components';
 import { Layout, Monogram } from './layout';
@@ -17,6 +18,7 @@ function targetFor(variants: Variant[], current: Variant, which: 1 | 2, value: s
 type Props = { s: Settings; p: ProductRow; images: ProductImage[]; variants: Variant[]; selectedId: number | null; related: ProductRow[]; url: string };
 
 export function ProductPage({ s, p, images, variants, selectedId, related, url }: Props) {
+  const w = words(s);
   const imgs = images.length ? images : [{ id: 0, product_id: p.id, key: p.image_key ?? '', alt: '', sort: 0 }];
   const origin = new URL(url).origin;
   const selected = variants.find((v) => v.id === selectedId) ?? variants.find((v) => v.availability !== 'out_of_stock') ?? variants[0] ?? null;
@@ -37,7 +39,7 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
       ask: priceCents === null,
       compare: compareCents && priceCents !== null && compareCents > priceCents ? formatPrice(compareCents, s) : '',
       avail: v?.availability ?? p.availability,
-      availLabel: AVAILABILITY[v?.availability ?? p.availability] ?? '',
+      availLabel: availabilityLabel(s, v?.availability ?? p.availability),
       sku: v ? v.sku || p.sku : p.sku,
       image: imageIndex,
       url: link,
@@ -97,7 +99,7 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
     <Layout s={s} nav="product" title={p.title} description={p.summary} image={shareImage(origin, s, imgs[0].key)} canonical={url} ogType="product" head={head}>
       <article class="product" data-product-id={p.id} data-variant-id={selected?.id ?? ''}>
         <nav class="crumbs" aria-label="Breadcrumb">
-          <a href="/products">All products</a>
+          <a href="/products">All {w.many}</a>
           {p.category_slug && (
             <>
               <span aria-hidden="true">/</span>
@@ -108,7 +110,7 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
 
         <div class="product-main">
           <div class="gallery" data-gallery data-start={current.image > 0 ? current.image : 0}>
-            <div class="gallery-track" tabindex={0} aria-label="Product photos">
+            <div class="gallery-track" tabindex={0} aria-label={`${w.One} photos`}>
               {imgs.map((img, i) => (
                 <figure class="gallery-slide" style={i === 0 ? `view-transition-name:p-${p.id}` : undefined}>
                   <img src={mediaUrl(img.key)} alt={img.alt || `${p.title}, photo ${i + 1}`} width={800} height={800} loading={i === 0 ? 'eager' : 'lazy'} />
@@ -150,7 +152,7 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
             )}
 
             <section class="ask" aria-labelledby="ask-h">
-              <h2 id="ask-h">Ask about this product</h2>
+              <h2 id="ask-h">Ask about this {w.one}</h2>
               {links.length ? (
                 <>
                   <div class="ask-buttons">
@@ -161,19 +163,19 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
                     ))}
                   </div>
                   <p class="muted small">
-                    Your message will include a link to this product{selected ? ' and the option you picked' : ''}, so the seller knows what you are asking about.
+                    Your message will include a link to this {w.one}{selected ? ' and the option you picked' : ''}, so the seller knows what you are asking about.
                   </p>
                 </>
               ) : (
                 <p class="muted">The seller has not added contact details yet.</p>
               )}
               <button type="button" class="btn btn-ghost share-btn" data-share data-title={p.title} data-url={current.url}>
-                <IconShare size={18} /> Share this product
+                <IconShare size={18} /> Share this {w.one}
               </button>
             </section>
 
             <p class="muted small" data-v="sku-line" hidden={!current.sku}>
-              Product code: <span data-v="sku">{current.sku}</span>
+              {w.One} code: <span data-v="sku">{current.sku}</span>
             </p>
           </div>
         </div>

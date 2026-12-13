@@ -32,6 +32,10 @@ const settings = {
   logoKey: '',
   icon192Key: '',
   icon512Key: '',
+  // The "Products" wording preset (a new store starts with the general "listings").
+  itemSingular: 'product',
+  itemPlural: 'products',
+  availabilityLabels: { in_stock: 'In stock', low_stock: 'Only a few left', out_of_stock: 'Out of stock', preorder: 'Available to order' },
 };
 
 const cats = [

@@ -363,6 +363,40 @@ async function makeImage(browser, svgUrl, size, file) {
   const mf = await (await pub.request.get(BASE + '/manifest.webmanifest')).json();
   assert(mf.theme_color === '#1F4E79' && mf.icons[0].src.startsWith('/media/brand/'), 'Manifest uses new colour and logo icons');
   await shot(pub, 'desktop', '01c-home-after-rebrand');
+
+  // ---------- Wording: the store can call its items cars, properties… ----------
+  log('\n# Wording');
+  await a.goto(BASE + '/admin/settings#wording', { waitUntil: 'networkidle' });
+  assert((await a.inputValue('[data-wording-preset]')) === 'products', 'Settings show the "Products" wording preset');
+  await a.selectOption('[data-wording-preset]', 'cars');
+  assert((await a.inputValue('input[name=itemPlural]')) === 'cars' && (await a.inputValue('input[name=avail_out_of_stock]')) === 'Sold', 'Picking "Cars" fills in the words and labels');
+  await a.locator('#wording').scrollIntoViewIfNeeded();
+  await shot(a, 'desktop', '17c-admin-settings-wording', { full: false });
+  await Promise.all([a.waitForNavigation(), a.click('.form-settings button[type=submit]')]);
+  await pub.goto(BASE + '/p/crackle-tall-vase', { waitUntil: 'networkidle' });
+  assert((await pub.textContent('.topnav')).includes('All cars'), 'Store menu says "All cars"');
+  assert((await pub.textContent('#ask-h')) === 'Ask about this car', 'Product page says "Ask about this car"');
+  assert((await pub.textContent('[data-v="stock"]')) === 'Ready stock', 'Availability uses the store label ("Ready stock")');
+  await pub.goto(BASE + '/products?stock=1', { waitUntil: 'networkidle' });
+  assert((await pub.textContent('.filterbar')).includes('Hide sold cars'), 'Filter reads "Hide sold cars"');
+  await a.goto(BASE + '/admin/products', { waitUntil: 'networkidle' });
+  assert((await a.textContent('.admin-head h1')) === 'Cars' && (await a.textContent('.side-nav')).includes('Cars'), 'Admin calls them cars too');
+  // Without JavaScript a picked preset still applies.
+  const noJs = await browser.newContext({ viewport: { width: 1366, height: 900 }, javaScriptEnabled: false });
+  await noJs.addCookies(await desktop.cookies());
+  const nj = await noJs.newPage();
+  await nj.goto(BASE + '/admin/settings', { waitUntil: 'load' });
+  await nj.selectOption('[data-wording-preset]', 'properties');
+  await Promise.all([nj.waitForNavigation(), nj.click('.form-settings button[type=submit]')]);
+  await pub.goto(BASE + '/', { waitUntil: 'networkidle' });
+  assert((await pub.textContent('.topnav')).includes('All properties'), 'Preset applies without JavaScript ("All properties")');
+  await noJs.close();
+  // Back to products for the rest of the run.
+  await a.goto(BASE + '/admin/settings', { waitUntil: 'networkidle' });
+  await a.selectOption('[data-wording-preset]', 'products');
+  await Promise.all([a.waitForNavigation(), a.click('.form-settings button[type=submit]')]);
+  await pub.goto(BASE + '/', { waitUntil: 'networkidle' });
+  assert((await pub.textContent('.topnav')).includes('All products'), 'Switching back restores "All products"');
   await pub.close();
 
   // ---------- Admin (mobile) ----------

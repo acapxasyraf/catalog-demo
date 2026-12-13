@@ -1,6 +1,8 @@
 # Catalog app
 
-A product catalog with a public storefront and a seller admin, built as **one Cloudflare Worker**:
+A catalog with a public storefront and a seller admin, built as **one Cloudflare Worker**. It suits
+anything a customer asks about before buying: products, cars, properties, services. Each store picks
+what it calls its items (see *What you sell*).
 
 | Layer | Cloudflare product |
 |---|---|
@@ -33,7 +35,7 @@ There is no separate frontend build. `wrangler deploy` ships everything.
 - Bulk edits: tick products (or every product matching the current filter) to show, hide, feature, change stock, move category or delete
 - CSV export and import: download all products, edit them in Excel or Google Sheets, and upload again. The import shows a preview (new, updated, rows with problems) before saving anything, then saves in small steps with a progress bar. See *CSV format* below
 - Categories: add, rename, reorder, delete
-- Store settings: logo upload (also generates the app icons), theme colour (presets or any colour, with live preview), store name and tagline, home headline, about text, owner, address, hours, map link, currency and number format, WhatsApp, phone and email, which contact methods to show, the message template, and social links
+- Store settings: what the store sells (the word for its items and its availability labels), logo upload (also generates the app icons), theme colour (presets or any colour, with live preview), store name and tagline, home headline, about text, owner, address, hours, map link, currency and number format, WhatsApp, phone and email, which contact methods to show, the message template, and social links
 - Account: change password, log out
 
 ## Run locally
@@ -75,6 +77,24 @@ any address other than localhost. Once the account exists the token is no longer
 demo data.
 
 To use your own domain, set `CUSTOM_DOMAIN` (for example `shop.example.my`) in `store.config.json` or as a GitHub variable. The domain must be on Cloudflare in the same account. Deploys attach it, and the workers.dev address redirects to it.
+
+## What you sell
+
+Every text that names the store's items uses words from **Store settings → What you sell**, on the
+site and in the admin: “All cars”, “Ask about this property”, “Add service”. Presets fill in the words
+and the four availability labels, and every field can be changed:
+
+| Preset | Items | Available now | Almost gone | No longer available | Can be ordered or booked |
+|---|---|---|---|---|---|
+| Listings (general, the default) | listing / listings | Available | Only a few left | Unavailable | Available to order |
+| Products | product / products | In stock | Only a few left | Out of stock | Available to order |
+| Cars | car / cars | Ready stock | Few units left | Sold | Open for booking |
+| Properties | property / properties | Available | Few units left | Sold or rented | Coming soon |
+| Services | service / services | Available | Limited slots | Fully booked | Taking bookings |
+
+Web addresses stay the same whatever the words (`/products`, `/p/<slug>`), so links keep working
+after a change. Stores saved with template 1.1 or older keep “products” until the owner picks
+something else. CSV imports accept the state names (`in_stock`…) or any preset's label.
 
 ## Currency and phone numbers
 

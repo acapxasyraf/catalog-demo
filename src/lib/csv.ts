@@ -2,6 +2,7 @@ import type { ProductInput, VariantInput } from './save';
 import { parseSpecLines } from './save';
 import type { Category, ProductImage, ProductRow, Variant } from './types';
 import { AVAILABILITY, parseMoney, parseSpecs } from './util';
+import { WORDING_PRESETS } from './wording';
 
 /* ---------------- RFC 4180 CSV ---------------- */
 
@@ -76,7 +77,10 @@ export function exportRow(origin: string, p: ProductRow & { category_name?: stri
 /* ---------------- Rows -> products ---------------- */
 
 const yes = (v: string) => /^(1|y|yes|true|on|visible)$/i.test(v.trim());
-const AVAIL_BY_LABEL = Object.fromEntries(Object.entries(AVAILABILITY).map(([k, v]) => [v.toLowerCase(), k]));
+// Accepts the state names and every preset's labels ("In stock", "Sold", "Open for booking"…).
+const AVAIL_BY_LABEL: Record<string, string> = Object.fromEntries(
+  WORDING_PRESETS.flatMap((p) => Object.entries(p.wording.availabilityLabels).map(([k, v]) => [v.toLowerCase(), k])),
+);
 const availability = (v: string) => {
   const s = v.trim().toLowerCase().replace(/\s+/g, '_');
   if (s in AVAILABILITY) return s;

@@ -1,5 +1,6 @@
 import type { ProductRow, Settings } from '../../lib/types';
-import { AVAILABILITY, formatPrice, formatPriceRange, mediaUrl } from '../../lib/util';
+import { formatPrice, formatPriceRange, mediaUrl } from '../../lib/util';
+import { availabilityLabel } from '../../lib/wording';
 import { IconChevronL, IconChevronR } from '../icons';
 
 export function Price({ p, s }: { p: ProductRow; s: Settings }) {
@@ -20,7 +21,7 @@ export function ProductCard({ p, s, vt = true, eager = false }: { p: ProductRow;
     <a class="card" href={`/p/${p.slug}`}>
       <div class="card-img" style={vt ? `view-transition-name:p-${p.id}` : undefined}>
         <img src={mediaUrl(p.image_key)} alt="" width={800} height={800} loading={eager ? 'eager' : 'lazy'} decoding="async" />
-        {flag && <span class={`flag flag-${p.availability}`}>{AVAILABILITY[p.availability]}</span>}
+        {flag && <span class={`flag flag-${p.availability}`}>{availabilityLabel(s, p.availability)}</span>}
       </div>
       <div class="card-body">
         {p.category_name && <span class="card-cat">{p.category_name}</span>}
