@@ -1,0 +1,28 @@
+{
+  "name": "catalog-app",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:seed": "node scripts/seed.mjs > seed.sql && wrangler d1 execute DB --local --file seed.sql",
+    "db:seed:remote": "node scripts/seed.mjs > seed.sql && wrangler d1 execute DB --remote --file seed.sql",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "hono": "^4.13.26"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource/albert-sans": "^5.3.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.173.1"
+  },
+  "private": true
+}

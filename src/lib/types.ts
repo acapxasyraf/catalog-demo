@@ -1,0 +1,85 @@
+export type Env = {
+  DB: D1Database;
+  MEDIA: R2Bucket;
+  ASSETS: Fetcher;
+  PAGE_SIZE: string;
+};
+
+export type ContactMethod = 'whatsapp' | 'call' | 'sms' | 'email';
+
+export type Settings = {
+  storeName: string;
+  tagline: string;
+  heroTitle: string;
+  heroText: string;
+  about: string;
+  ownerName: string;
+  ownerRole: string;
+  since: string;
+  address: string;
+  hours: string;
+  mapUrl: string;
+  phone: string;
+  whatsapp: string;
+  email: string;
+  contactMethods: Record<ContactMethod, boolean>;
+  messageTemplate: string;
+  socials: { instagram: string; facebook: string; tiktok: string; website: string };
+  themeColor: string;
+  currency: string;
+  locale: string;
+  logoKey: string;
+  icon192Key: string;
+  icon512Key: string;
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  storeName: 'Your Store',
+  tagline: 'Products you can ask us about directly',
+  heroTitle: '',
+  heroText: '',
+  about: '',
+  ownerName: '',
+  ownerRole: '',
+  since: '',
+  address: '',
+  hours: '',
+  mapUrl: '',
+  phone: '',
+  whatsapp: '',
+  email: '',
+  contactMethods: { whatsapp: true, call: true, sms: false, email: true },
+  messageTemplate: "Hi {store}, I'm interested in {product} ({price}). {link}",
+  socials: { instagram: '', facebook: '', tiktok: '', website: '' },
+  themeColor: '#2E6A57',
+  currency: 'USD',
+  locale: 'en-US',
+  logoKey: '',
+  icon192Key: '',
+  icon512Key: '',
+};
+
+export type Category = { id: number; name: string; slug: string; sort: number; count?: number };
+
+export type ProductRow = {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string;
+  description: string;
+  price_cents: number | null;
+  compare_cents: number | null;
+  category_id: number | null;
+  category_name?: string | null;
+  category_slug?: string | null;
+  sku: string;
+  availability: string;
+  featured: number;
+  published: number;
+  specs: string;
+  created_at: string;
+  updated_at: string;
+  image_key?: string | null;
+};
+
+export type ProductImage = { id: number; product_id: number; key: string; alt: string; sort: number };
