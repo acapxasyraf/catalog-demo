@@ -22,6 +22,8 @@ const store = {
   D1_DATABASE_ID: pick('D1_DATABASE_ID'),
   R2_BUCKET: pick('R2_BUCKET'),
 };
+// Optional: the store's own domain, e.g. shop.example.my. Its zone must be in the same Cloudflare account.
+const customDomain = pick('CUSTOM_DOMAIN').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 const missing = Object.entries(store).filter(([, v]) => !v).map(([k]) => k);
 if (missing.length && !dryRun) {
   console.error(`Missing ${missing.join(', ')}.\nSet them as environment variables or in store.config.json (see store.config.example.json).`);
@@ -55,12 +57,17 @@ if (store.D1_DATABASE_NAME) db.database_name = store.D1_DATABASE_NAME;
 if (store.D1_DATABASE_ID) db.database_id = store.D1_DATABASE_ID;
 const media = cfg.r2_buckets.find((b) => b.binding === 'MEDIA');
 if (store.R2_BUCKET) media.bucket_name = store.R2_BUCKET;
+if (customDomain) {
+  cfg.routes = [{ pattern: customDomain, custom_domain: true }];
+  cfg.vars = { ...cfg.vars, PUBLIC_HOST: customDomain };
+  cfg.workers_dev = true; // keep the workers.dev address working; the app redirects it to the domain
+}
 delete cfg.$schema;
 
 // Written next to wrangler.jsonc so relative paths (src/, public/, migrations/) still resolve.
 const out = 'wrangler.deploy.json';
 writeFileSync(out, JSON.stringify(cfg, null, 2) + '\n');
-console.log(`Store: worker "${cfg.name}", database "${db.database_name}" (${db.database_id}), bucket "${media.bucket_name}"`);
+console.log(`Store: worker "${cfg.name}", database "${db.database_name}" (${db.database_id}), bucket "${media.bucket_name}"${customDomain ? `, domain ${customDomain}` : ''}`);
 
 const wrangler = (...args) => execFileSync('npx', ['wrangler', ...args, '--config', out], { stdio: 'inherit' });
 if (configOnly) {

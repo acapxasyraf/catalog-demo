@@ -8,6 +8,17 @@ import { MessagePage } from './views/site/about';
 
 const app = new Hono<AppEnv>();
 
+// With a custom domain, send workers.dev visitors there so links and search results use one address.
+app.use('*', async (c, next) => {
+  const host = new URL(c.req.url).hostname;
+  if (c.env.PUBLIC_HOST && host !== c.env.PUBLIC_HOST && host.endsWith('.workers.dev') && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
+    const to = new URL(c.req.url);
+    to.hostname = c.env.PUBLIC_HOST;
+    return c.redirect(to.toString(), 301);
+  }
+  await next();
+});
+
 // Load store settings for pages. Image routes don't need them, so they skip the database read.
 app.use('*', async (c, next) => {
   if (!c.req.path.startsWith('/media/') && !c.req.path.startsWith('/ph/')) c.set('settings', await getSettings(c.env.DB));

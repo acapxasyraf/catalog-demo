@@ -48,6 +48,7 @@ Under **Settings → Secrets and variables → Actions**:
 | Variable | `D1_DATABASE_NAME` | e.g. `kedai-batik-db` |
 | Variable | `D1_DATABASE_ID` | the id from step 2 |
 | Variable | `R2_BUCKET` | e.g. `kedai-batik-media` |
+| Variable (optional) | `CUSTOM_DOMAIN` | the store's own address, e.g. `kedai-batik.example.my`. The domain must be on Cloudflare in the same account, and the API token needs **Zone → Workers Routes: Edit** for it. The workers.dev address then redirects there |
 | Variable | `TEMPLATE_REPO` | `<you>/<template>`, which turns on weekly update checks |
 | Secret (optional) | `TEMPLATE_SYNC_TOKEN` | needed if the template repo is private, or when an update changes files in `.github/workflows` (GitHub does not let the built-in token change workflow files). Use a fine-grained token with Contents, Pull requests and Workflows (read and write) on the store repo, and Contents (read) on the template |
 
