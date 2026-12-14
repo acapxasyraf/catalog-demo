@@ -132,6 +132,17 @@ sections.links = async (browser) => {
   ok(r.status() === 200, 'Salesperson can make a link');
   ok(rows('SELECT team_member_id AS m FROM review_links ORDER BY created_at DESC, rowid DESC LIMIT 1')[0].m === state.aliId, 'The link is credited to Ali whatever the form says');
   state.aliLink = (await r.text()).match(/value="([^"]*\/r\/[^"]+)"/)[1];
+  // A hidden listing he may not see (hidden listings not allowed): refused, its title never shown.
+  const hiddenId = rows(`SELECT id FROM products WHERE id <> ${pid} ORDER BY id LIMIT 1`)[0].id;
+  const hiddenTitle = rows(`SELECT title FROM products WHERE id = ${hiddenId}`)[0].title;
+  sql(`UPDATE products SET published = 0 WHERE id = ${hiddenId}`);
+  const perms = rows(`SELECT perms FROM team_members WHERE id = ${state.aliId}`)[0].perms;
+  sql(`UPDATE team_members SET perms = json_set(COALESCE(NULLIF(perms, ''), '{}'), '$.hidden', json('false')) WHERE id = ${state.aliId}`);
+  const linksBefore = rows('SELECT COUNT(*) AS n FROM review_links')[0].n;
+  const hid = await post(a, '/admin/reviews/link', { product: String(hiddenId) });
+  ok(hid.status() === 404 && !(await hid.text()).includes(hiddenTitle) && rows('SELECT COUNT(*) AS n FROM review_links')[0].n === linksBefore, 'Salesperson cannot ask about a hidden listing he may not see');
+  sql(`UPDATE products SET published = 1 WHERE id = ${hiddenId}`);
+  sql(`UPDATE team_members SET perms = '${perms}' WHERE id = ${state.aliId}`);
   // An enquiry that is not his (leads: own) is refused.
   const other = await post(a, '/admin/reviews/link', { enquiry: String(enquiryId) });
   ok(other.status() === 404, 'Salesperson cannot ask a buyer of someone else’s lead');
@@ -357,13 +368,17 @@ sections.open = async (browser) => {
   await Promise.all([v.waitForLoadState('networkidle'), v.click('[data-open-review] button[type=submit]')]);
   ok((await v.textContent('[data-open-review]')).includes('already wrote a review today') && rows("SELECT COUNT(*) AS n FROM reviews WHERE name = 'Passer-by again'")[0].n === 0, 'One open review per visitor a day');
   // Honeypot and bots.
-  const hp = await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': PHONE.replace('17_0', '16_1'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Spam', website: 'http://spam.example' }) });
+  const hp = await fetch(BASE + '/reviews', { method: 'POST', headers: { origin: BASE, 'user-agent': PHONE.replace('17_0', '16_1'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Spam', website: 'http://spam.example' }) });
   ok(hp.status === 200 && rows("SELECT COUNT(*) AS n FROM reviews WHERE name = 'Spam'")[0].n === 0, 'Hidden field filled: pretends success, stores nothing');
-  const bot = await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': 'python-requests/2.31', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Bot' }) });
+  const bot = await fetch(BASE + '/reviews', { method: 'POST', headers: { origin: BASE, 'user-agent': 'python-requests/2.31', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Bot' }) });
   ok(bot.status === 403 && rows("SELECT COUNT(*) AS n FROM reviews WHERE name = 'Bot'")[0].n === 0, 'Bots are refused');
+  // Another website cannot post the form from its visitors' browsers.
+  const cross = await fetch(BASE + '/reviews', { method: 'POST', headers: { origin: 'https://elsewhere.example', 'user-agent': PHONE.replace('17_0', '14_4'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Cross-site' }) });
+  const noOrigin = await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': PHONE.replace('17_0', '14_3'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Cross-site' }) });
+  ok(cross.status === 403 && noOrigin.status === 403 && rows("SELECT COUNT(*) AS n FROM reviews WHERE name = 'Cross-site'")[0].n === 0, 'Posts from another site (or with no origin) are refused');
   // The store's daily cap: 20 open reviews a day, then everyone is asked to come back tomorrow.
   sql("INSERT INTO reviews (rating, name, source, status, visitor) SELECT 3, 'Filler', 'open', 'waiting', 'v' || value FROM json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]')");
-  const busy = await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': PHONE.replace('17_0', '15_2'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '4', name: 'Twenty-first' }) });
+  const busy = await fetch(BASE + '/reviews', { method: 'POST', headers: { origin: BASE, 'user-agent': PHONE.replace('17_0', '15_2'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '4', name: 'Twenty-first' }) });
   ok(busy.status === 429 && (await busy.text()).includes('many reviews today'), 'Past 20 open reviews a day, the form asks to come back tomorrow');
   sql("DELETE FROM reviews WHERE name = 'Filler'");
   // Shown by the owner: labelled unverified.
@@ -424,6 +439,20 @@ sections.guide = async () => {
   ok(english.every((w) => !text.includes(w)), 'No English left on the admin Reviews page: ' + english.filter((w) => text.includes(w)).join(', '));
   await o.goto(BASE + '/admin/guide');
   ok((await o.textContent('article#reviews h2')) === 'Ulasan', 'The Reviews article is in Malay');
+  const notices = { saved: 'Tetapan ulasan disimpan.', shown: 'Ulasan kini di laman.', hidden: 'Ulasan disembunyikan.', deleted: 'Ulasan dipadam.', replied: 'Balasan disimpan.', cancelled: 'Pautan dibatalkan.' };
+  const wrong = [];
+  for (const [n, ms] of Object.entries(notices)) {
+    await o.goto(BASE + '/admin/reviews?n=' + n);
+    if (!((await o.textContent('.alert-ok').catch(() => '')) || '').includes(ms)) wrong.push(n);
+  }
+  ok(!wrong.length, 'Notices on the Reviews page are in Malay: ' + wrong.join(', '));
+  const ms = await post(o, '/admin/reviews/link', {});
+  const token = (await ms.text()).match(/\/r\/([A-Za-z0-9_-]+)/)[1];
+  const buyer = await (await o.context().browser().newContext({ userAgent: PHONE })).newPage();
+  await buyer.goto(BASE + '/ms/r/' + token);
+  text = await buyer.textContent('main');
+  ok(text.includes('Penilaian anda') && !/Your rating|Send review|Your name|private note|What would you/.test(text), 'Malay review-link page has no English');
+  await buyer.context().close();
   await o.goto(BASE + '/ms/reviews');
   text = await o.textContent('main');
   ok(text.includes('Apa kata pembeli') && !/What buyers say|reviews on the site|Write a review|Reply from/.test(text), 'Malay public reviews page has no English');

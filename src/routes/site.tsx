@@ -224,6 +224,8 @@ site.post('/reviews', async (c) => {
   const db = c.env.DB;
   const t = tr(s);
   const ua = c.req.header('user-agent') ?? '';
+  // Only this site's own form: another website cannot post it from its visitors' browsers.
+  if (!sameSite(c.req.url, c.req.header('origin') || c.req.header('referer'))) return c.text(t('Reviews can only be written in a browser.'), 403);
   const f = await c.req.parseBody();
   const thanks = () => c.html(<ReviewThanksPage s={s} shown={false} open />);
   if (BOT.test(ua) || !ua) return c.text(t('Reviews can only be written in a browser.'), 403);
@@ -360,3 +362,12 @@ site.get('/:file{sitemap-products-[0-9]+\\.xml}', async (c) => {
     .join('\n');
   return xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${body}\n</urlset>`);
 });
+
+/** True when the Origin (or, without one, the Referer) is this site. */
+function sameSite(url: string, from: string | undefined) {
+  try {
+    return !!from && new URL(from).host === new URL(url).host;
+  } catch {
+    return false;
+  }
+}

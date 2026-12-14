@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { logActivity } from '../lib/activity';
 import { cancelReviewLink, createReviewLink, listReviews, markSeen, normalizeReviewSettings, reviewOverview, reviewsOn, unusedLinks, type LinkTarget, type ReviewFilter } from '../lib/reviews';
 import { saveReviewSettings } from '../lib/settings';
-import { tr } from '../lib/i18n';
+import { msg, tr } from '../lib/i18n';
 import type { AppEnv } from '../lib/types';
 import { ReviewLinkPage, ReviewsAdminPage } from '../views/admin/reviews';
 import { storeOrigin } from './hub';
@@ -20,12 +20,12 @@ reviews.use('*', async (c, next) => {
 });
 
 const NOTICES: Record<string, string> = {
-  saved: 'Review settings saved.',
-  shown: 'The review is on the site.',
-  hidden: 'The review is hidden.',
-  deleted: 'Review deleted.',
-  replied: 'Reply saved.',
-  cancelled: 'Link cancelled.',
+  saved: msg('Review settings saved.'),
+  shown: msg('The review is on the site.'),
+  hidden: msg('The review is hidden.'),
+  deleted: msg('Review deleted.'),
+  replied: msg('Reply saved.'),
+  cancelled: msg('Link cancelled.'),
 };
 
 reviews.get('/', async (c) => {
@@ -128,7 +128,12 @@ reviews.post('/link', async (c) => {
   // A salesperson may only ask buyers of leads they can see.
   if (enquiry && me && me.perms.leads !== 'all' && enquiry.team_member_id !== me.id) return c.text('Not found', 404);
   let productId = num(f.product) ?? enquiry?.product_id ?? null;
-  if (productId && !(await db.prepare('SELECT 1 FROM products WHERE id = ?').bind(productId).first())) productId = null;
+  if (productId) {
+    const p = await db.prepare('SELECT published, added_by FROM products WHERE id = ?').bind(productId).first<{ published: number; added_by: number | null }>();
+    // A salesperson without hidden listings asks only about listings they can see (as on Stock).
+    if (p && me && !me.perms.hidden && !p.published && p.added_by !== me.id) return c.text('Not found', 404);
+    if (!p) productId = null;
+  }
   const memberId = me ? me.id : (enquiry?.team_member_id ?? null);
   return showLink(c, { productId, enquiryId: enquiry?.id ?? null, memberId }, backTo(f.back));
 });

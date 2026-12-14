@@ -1024,5 +1024,11 @@
  "{avg} of 5 stars": "{avg} daripada 5 bintang",
  "{n} of 5 stars": "{n} daripada 5 bintang",
  "{store} reads every review before it appears. Reviews written here are marked “Unverified”.": "{store} membaca setiap ulasan sebelum ia dipaparkan. Ulasan yang ditulis di sini bertanda “Tidak disahkan”.",
- "{store} will read it soon.": "{store} akan membacanya tidak lama lagi."
+ "{store} will read it soon.": "{store} akan membacanya tidak lama lagi.",
+ "Review settings saved.": "Tetapan ulasan disimpan.",
+ "The review is on the site.": "Ulasan kini di laman.",
+ "The review is hidden.": "Ulasan disembunyikan.",
+ "Review deleted.": "Ulasan dipadam.",
+ "Reply saved.": "Balasan disimpan.",
+ "Link cancelled.": "Pautan dibatalkan."
 }
