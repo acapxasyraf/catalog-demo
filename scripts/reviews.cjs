@@ -181,13 +181,89 @@ sections.buyer = async (browser) => {
   ok(ali && ali.m === state.aliId && ali.n === 'Ali Rahman', 'Review credited to Ali');
   // An expired link.
   const o = state.owner;
-  await o.goto(BASE + '/admin/reviews');
-  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-ask-review]')]);
-  const old = await o.inputValue('[data-review-link] input');
+  // (Made without opening the Reviews page, which would mark the reviews as seen.)
+  const old = (await (await post(o, '/admin/reviews/link', {})).text()).match(/value="([^"]*\/r\/[^"]+)"/)[1];
   sql('UPDATE review_links SET expires_at = 1 WHERE used_at IS NULL AND cancelled_at IS NULL');
   r = await b.goto(old);
   ok(r.status() === 410, 'An expired link says so');
   await bctx.close();
+};
+
+sections.owner = async (browser) => {
+  log('# Owner Reviews page');
+  const o = state.owner;
+  await o.goto(BASE + '/admin');
+  ok((await o.textContent('[data-reviews-count]')).trim() === '2', 'Menu counts 2 unseen reviews');
+  await o.goto(BASE + '/admin/reviews');
+  ok(new URL(o.url()).searchParams.get('f') === null && (await o.getAttribute('[data-tab=waiting]', 'aria-current')) === 'page', 'Opens on Waiting');
+  const card = `[data-review="${state.reviewId}"]`;
+  ok((await o.textContent(`${card} [data-private-note]`)).includes(NOTE), 'Owner reads the private note');
+  ok((await o.textContent(`${card} .review-body`)).includes('<script>') && (await o.evaluate(() => window.__pwned)) === undefined, 'Markup in a review is shown as text');
+  ok((await o.textContent(`${card} [data-source]`)).includes('review link'), 'Marked as from a review link');
+  await o.goto(BASE + '/admin');
+  ok(!(await o.isVisible('[data-reviews-count]')), 'After opening the page, nothing counts as new');
+  // Show, reply, hide, show again.
+  await o.goto(BASE + '/admin/reviews?f=waiting');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click(`${card} [data-show]`)]);
+  ok(rows(`SELECT status FROM reviews WHERE id = ${state.reviewId}`)[0].status === 'shown', 'Show on the site');
+  await o.goto(BASE + '/admin/reviews?f=shown');
+  await o.fill(`${card} textarea[name=reply]`, 'Thank you Siti, drive safe!');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click(`${card} .review-reply button`)]);
+  ok((await o.inputValue(`${card} textarea[name=reply]`)) === 'Thank you Siti, drive safe!', 'Reply saved and editable');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click(`${card} [data-hide]`)]);
+  ok(rows(`SELECT status FROM reviews WHERE id = ${state.reviewId}`)[0].status === 'hidden', 'Hide from the site');
+  await o.goto(BASE + '/admin/reviews?f=hidden');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click(`${card} [data-show]`)]);
+  // Ali's review shown too.
+  const aliReview = rows("SELECT id FROM reviews WHERE name = 'Ahmad'")[0].id;
+  await post(o, `/admin/reviews/${aliReview}/show`, {});
+  await o.goto(BASE + '/admin/reviews?f=shown');
+  ok((await o.textContent('[data-review-averages]')).includes('4.5'), 'Average over the reviews: 4.5');
+  // Settings save and come back.
+  await o.goto(BASE + '/admin/reviews');
+  await o.check('#review-settings input[name=auto]');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('#review-settings button[type=submit]')]);
+  ok(await o.isChecked('#review-settings input[name=auto]'), 'Settings saved');
+  // With auto on, a new link review is shown at once but still counts as unseen once.
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-ask-general] button')]);
+  const link = await o.inputValue('[data-review-link] input');
+  const bctx = await browser.newContext({ userAgent: PHONE });
+  const b = await bctx.newPage();
+  await b.goto(link);
+  await b.click('label[for=star-3]');
+  await b.fill('input[name=name]', 'Auto Person');
+  await Promise.all([b.waitForLoadState('networkidle'), b.click('[data-review-form] button[type=submit]')]);
+  ok((await b.textContent('[data-review-thanks]')).includes('now on our site'), 'Buyer told the review is on the site');
+  await bctx.close();
+  const auto = rows("SELECT id, status, seen_at FROM reviews WHERE name = 'Auto Person'")[0];
+  ok(auto.status === 'shown' && auto.seen_at === null, 'Auto: shown, still unseen');
+  await o.goto(BASE + '/admin');
+  ok((await o.textContent('[data-reviews-count]')).trim() === '1', 'Menu counts it once');
+  // Delete it, and switch auto off again.
+  await o.goto(BASE + '/admin/reviews?f=shown');
+  o.once('dialog', (d) => d.accept());
+  await Promise.all([o.waitForLoadState('networkidle'), o.click(`[data-review="${auto.id}"] [data-delete]`)]);
+  ok(rows(`SELECT COUNT(*) AS n FROM reviews WHERE id = ${auto.id}`)[0].n === 0, 'Delete removes the review');
+  await o.uncheck('#review-settings input[name=auto]');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('#review-settings button[type=submit]')]);
+  // Unused links: new link and cancel.
+  await o.goto(BASE + '/admin/reviews?f=links');
+  const before = await o.locator('.review-links li').count();
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-ask-general] button')]);
+  await o.goto(BASE + '/admin/reviews?f=links');
+  ok((await o.locator('.review-links li').count()) === before + 1, 'An unused link is listed');
+  await Promise.all([o.waitForLoadState('networkidle'), o.locator('.review-links li').first().locator('button', { hasText: 'New link' }).click()]);
+  ok(await o.isVisible('[data-review-link] input'), 'New link shows a fresh link');
+  await o.goto(BASE + '/admin/reviews?f=links');
+  ok((await o.locator('.review-links li').count()) === before + 1, 'The old one was replaced, not added to');
+  await Promise.all([o.waitForLoadState('networkidle'), o.locator('.review-links li').first().locator('button', { hasText: 'Cancel' }).click()]);
+  ok((await o.locator('.review-links li').count()) === before, 'Cancel removes it');
+  // Deleting the listing keeps its reviews.
+  const pid = rows(`SELECT product_id FROM reviews WHERE id = ${state.reviewId}`)[0].product_id;
+  state.reviewSlug = rows(`SELECT slug FROM products WHERE id = ${pid}`)[0].slug;
+  state.reviewProduct = pid;
+  const acts = rows("SELECT action FROM activity WHERE action LIKE 'review%' OR action = 'reviews_settings'").map((a) => a.action);
+  ok(['review_shown', 'review_hidden', 'review_replied', 'review_deleted', 'reviews_settings'].every((a) => acts.includes(a)), 'Owner actions are in the activity log');
 };
 
 (async () => {

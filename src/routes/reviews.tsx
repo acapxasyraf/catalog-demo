@@ -1,6 +1,8 @@
 import { Hono, type Context } from 'hono';
 import { logActivity } from '../lib/activity';
-import { cancelReviewLink, createReviewLink, reviewsOn, type LinkTarget } from '../lib/reviews';
+import { cancelReviewLink, createReviewLink, listReviews, markSeen, normalizeReviewSettings, reviewOverview, reviewsOn, unusedLinks, type LinkTarget, type ReviewFilter } from '../lib/reviews';
+import { saveReviewSettings } from '../lib/settings';
+import { tr } from '../lib/i18n';
 import type { AppEnv } from '../lib/types';
 import { ReviewLinkPage, ReviewsAdminPage } from '../views/admin/reviews';
 import { storeOrigin } from './hub';
@@ -17,7 +19,88 @@ reviews.use('*', async (c, next) => {
   await next();
 });
 
-reviews.get('/', (c) => c.html(<ReviewsAdminPage s={c.get('settings')} />));
+const NOTICES: Record<string, string> = {
+  saved: 'Review settings saved.',
+  shown: 'The review is on the site.',
+  hidden: 'The review is hidden.',
+  deleted: 'Review deleted.',
+  replied: 'Reply saved.',
+  cancelled: 'Link cancelled.',
+};
+
+reviews.get('/', async (c) => {
+  const db = c.env.DB;
+  const s = c.get('settings');
+  const t = tr(s);
+  const url = new URL(c.req.url);
+  const overview = await reviewOverview(db);
+  const asked = c.req.query('f') as ReviewFilter | undefined;
+  const filter: ReviewFilter = asked && ['waiting', 'shown', 'hidden', 'links'].includes(asked) ? asked : overview.waiting ? 'waiting' : 'shown';
+  const page = Math.max(1, Math.floor(Number(c.req.query('page')) || 1));
+  const [list, links, products] = await Promise.all([
+    filter === 'links' ? Promise.resolve({ items: [], total: 0 }) : listReviews(db, filter, page),
+    filter === 'links' ? unusedLinks(db) : Promise.resolve([]),
+    db.prepare('SELECT id, title FROM products ORDER BY title COLLATE NOCASE LIMIT 1000').all<{ id: number; title: string }>().then((r) => r.results),
+  ]);
+  // What the owner sees now stops counting as new (after this page has shown them as new once).
+  await markSeen(db, list.items.filter((x) => !x.seen_at).map((x) => x.id));
+  const n = c.req.query('n') ?? '';
+  return c.html(<ReviewsAdminPage s={s} v={{ filter, overview, items: list.items, total: list.total, page, links, products, url }} notice={NOTICES[n] ? t(NOTICES[n]) : undefined} />);
+});
+
+reviews.post('/settings', async (c) => {
+  const f = await c.req.parseBody();
+  const r = normalizeReviewSettings({ show: f.show === '1', auto: f.auto === '1', average: f.average === '1', open: f.open === '1' });
+  await saveReviewSettings(c.env.DB, r);
+  const on = (Object.keys(r) as (keyof typeof r)[]).filter((k) => r[k]).join(', ') || 'none';
+  await logActivity(c.env.DB, actor(c), 'reviews_settings', on).run();
+  return c.redirect('/admin/reviews?n=saved#review-settings');
+});
+
+const actor = (c: C) => (c.get('user').support ? 'support' : 'owner');
+const back = (v: unknown, n: string) => `${backTo(v) || '/admin/reviews'}${backTo(v).includes('?') ? '&' : '?'}n=${n}`;
+
+async function reviewById(c: C) {
+  const id = Number(c.req.param('id'));
+  return Number.isInteger(id) ? c.env.DB.prepare('SELECT id, rating, name FROM reviews WHERE id = ?').bind(id).first<{ id: number; rating: number; name: string }>() : null;
+}
+
+for (const [action, status, logged] of [['show', 'shown', 'review_shown'], ['hide', 'hidden', 'review_hidden']] as const) {
+  reviews.post(`/:id{[0-9]+}/${action}`, async (c) => {
+    const r = await reviewById(c);
+    if (!r) return c.notFound();
+    const db = c.env.DB;
+    await db.batch([
+      db.prepare("UPDATE reviews SET status = ?, seen_at = COALESCE(seen_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) WHERE id = ?").bind(status, r.id),
+      logActivity(db, actor(c), logged, `★${r.rating} · ${r.name}`),
+    ]);
+    return c.redirect(back((await c.req.parseBody()).back, status));
+  });
+}
+
+reviews.post('/:id{[0-9]+}/reply', async (c) => {
+  const r = await reviewById(c);
+  if (!r) return c.notFound();
+  const f = await c.req.parseBody();
+  const reply = (typeof f.reply === 'string' ? f.reply : '').replace(/\r\n/g, '\n').trim().slice(0, 1000);
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare("UPDATE reviews SET reply = ?, reply_at = CASE WHEN ? = '' THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END WHERE id = ?").bind(reply, reply, r.id),
+    logActivity(db, actor(c), 'review_replied', `${r.name}${reply ? '' : ' · removed'}`),
+  ]);
+  return c.redirect(back(f.back, 'replied'));
+});
+
+reviews.post('/:id{[0-9]+}/delete', async (c) => {
+  const r = await reviewById(c);
+  if (!r) return c.notFound();
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare('DELETE FROM reviews WHERE id = ?').bind(r.id),
+    logActivity(db, actor(c), 'review_deleted', `★${r.rating} · ${r.name}`),
+  ]);
+  return c.redirect(back((await c.req.parseBody()).back, 'deleted'));
+});
 
 const num = (v: unknown) => (Number(v) > 0 ? Math.floor(Number(v)) : null);
 const backTo = (v: unknown) => (typeof v === 'string' && /^\/admin(\/|$|\?|#)/.test(v) ? v : '');

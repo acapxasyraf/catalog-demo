@@ -134,3 +134,57 @@ export async function addLinkReview(db: D1Database, linkId: string, r: ReviewInp
   ]);
   return res[0].meta.changes === 1 ? Number(res[0].meta.last_row_id) : null;
 }
+
+export type ReviewFilter = 'waiting' | 'shown' | 'hidden' | 'links';
+export type ReviewRow = {
+  id: number; rating: number; body: string; name: string; private_note: string; source: 'link' | 'open'; status: 'waiting' | 'shown' | 'hidden';
+  seen_at: string | null; reply: string; reply_at: string | null; created_at: string; lang: string;
+  product_id: number | null; title: string | null; slug: string | null; team_member_id: number | null; team_member_name: string;
+};
+export type LinkRow = { id: string; created_at: string; expires_at: number; title: string | null; member: string | null };
+
+/** Counts for the owner's Reviews page and the averages: over everything received, and over what buyers see. */
+export async function reviewOverview(db: D1Database) {
+  const r = await db
+    .prepare(
+      `SELECT COALESCE(SUM(status = 'waiting'), 0) AS waiting, COALESCE(SUM(status = 'shown'), 0) AS shown, COALESCE(SUM(status = 'hidden'), 0) AS hidden,
+              COUNT(*) AS total, AVG(rating) AS avg_all, AVG(CASE WHEN status = 'shown' THEN rating END) AS avg_shown,
+              (SELECT COUNT(*) FROM review_links WHERE used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?) AS links
+         FROM reviews`,
+    )
+    .bind(Math.floor(Date.now() / 1000))
+    .first<{ waiting: number; shown: number; hidden: number; total: number; avg_all: number | null; avg_shown: number | null; links: number }>();
+  const round = (n: number | null | undefined) => (n == null ? null : Math.round(n * 10) / 10);
+  return { waiting: r?.waiting ?? 0, shown: r?.shown ?? 0, hidden: r?.hidden ?? 0, total: r?.total ?? 0, links: r?.links ?? 0, avgAll: round(r?.avg_all), avgShown: round(r?.avg_shown) };
+}
+
+export const REVIEWS_PER_PAGE = 20;
+
+export async function listReviews(db: D1Database, status: Exclude<ReviewFilter, 'links'>, page: number) {
+  const [rows, count] = await db.batch([
+    db.prepare(
+      `SELECT r.*, p.title, p.slug FROM reviews r LEFT JOIN products p ON p.id = r.product_id
+        WHERE r.status = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`,
+    ).bind(status, REVIEWS_PER_PAGE, (page - 1) * REVIEWS_PER_PAGE),
+    db.prepare('SELECT COUNT(*) AS n FROM reviews WHERE status = ?').bind(status),
+  ]);
+  return { items: rows.results as ReviewRow[], total: (count.results[0] as { n: number }).n };
+}
+
+export async function unusedLinks(db: D1Database): Promise<LinkRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT l.id, l.created_at, l.expires_at, p.title, m.name AS member FROM review_links l
+         LEFT JOIN products p ON p.id = l.product_id LEFT JOIN team_members m ON m.id = l.team_member_id
+        WHERE l.used_at IS NULL AND l.cancelled_at IS NULL AND l.expires_at > ? ORDER BY l.created_at DESC LIMIT 200`,
+    )
+    .bind(Math.floor(Date.now() / 1000))
+    .all<LinkRow>();
+  return results;
+}
+
+/** The owner has seen these: they stop counting in the menu. */
+export async function markSeen(db: D1Database, ids: number[]) {
+  if (!ids.length) return;
+  await db.prepare(`UPDATE reviews SET seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE seen_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
+}
