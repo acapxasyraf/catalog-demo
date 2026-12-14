@@ -422,7 +422,17 @@ admin.get('/', async (c) => {
     enquiryStats(db, 30),
   ]);
   const visits = await visitStats(db, 30);
-  return c.html(<Dashboard s={c.get('settings')} stats={stats!} recent={recent.items} enquiries={enquiries} visits={visits} notice={notice(c)} />);
+  // Sales team (template 1.8): leads per salesperson, the store's own last.
+  let team: { id: number | null; name: string; n: number }[] | undefined;
+  if (c.get('settings').admin?.team) {
+    const [members, counts] = await Promise.all([
+      listMembers(db),
+      db.prepare("SELECT team_member_id AS id, COUNT(*) AS n FROM enquiries WHERE created_at >= datetime('now', '-30 days') GROUP BY team_member_id").all<{ id: number | null; n: number }>(),
+    ]);
+    const n = new Map(counts.results.map((r) => [r.id, r.n]));
+    team = [...members.filter((m) => m.active || n.get(m.id)).map((m) => ({ id: m.id, name: m.name, n: n.get(m.id) ?? 0 })).sort((a, b) => b.n - a.n), { id: null, name: '', n: n.get(null) ?? 0 }];
+  }
+  return c.html(<Dashboard s={c.get('settings')} stats={stats!} recent={recent.items} enquiries={enquiries} visits={visits} notice={notice(c)} team={team} />);
 });
 
 /* ------------------------------------------------------------------ */
@@ -442,11 +452,13 @@ admin.get('/products', async (c) => {
   const url = new URL(c.req.url);
   const f = listFilters(c.req.query());
   const page = clampInt(c.req.query('page'), 1, 10_000, 1);
-  const [categories, result] = await Promise.all([
+  const [categories, result, members] = await Promise.all([
     listCategories(c.env.DB, false),
     listProducts(c.env.DB, { q: f.q, status: f.status, categoryId: f.categoryId, page, pageSize: 25, includeUnpublished: true, sort: f.sort || (f.q ? 'relevance' : 'newest') }),
+    c.get('settings').admin?.team ? listMembers(c.env.DB) : Promise.resolve([]),
   ]);
-  return c.html(<ProductsList s={c.get('settings')} url={url} filters={f} categories={categories} result={result} notice={notice(c)} />);
+  const team = Object.fromEntries(members.map((m) => [m.id, m.name]));
+  return c.html(<ProductsList s={c.get('settings')} url={url} filters={f} categories={categories} result={result} notice={notice(c)} team={team} />);
 });
 
 const BULK_ACTIONS = ['publish', 'unpublish', 'feature', 'unfeature', 'availability', 'category', 'delete'] as const;

@@ -68,7 +68,7 @@ function VisitChart({ s, daily }: { s: Settings; daily: VisitDay[] }) {
   );
 }
 
-export function Dashboard({ s, stats, recent, enquiries, visits, notice }: { s: Settings; stats: DashStats; recent: ProductRow[]; enquiries: EnquiryStats; visits: { daily: VisitDay[]; top: TopViewed[] }; notice?: string }) {
+export function Dashboard({ s, stats, recent, enquiries, visits, notice, team }: { s: Settings; stats: DashStats; recent: ProductRow[]; enquiries: EnquiryStats; visits: { daily: VisitDay[]; top: TopViewed[] }; notice?: string; team?: { id: number | null; name: string; n: number }[] }) {
   const views30 = visits.daily.reduce((a, d) => a + d.views, 0);
   const visitors7 = visits.daily.slice(-7).reduce((a, d) => a + d.visitors, 0);
   const unread = s.admin?.unread ?? 0;
@@ -144,6 +144,25 @@ export function Dashboard({ s, stats, recent, enquiries, visits, notice }: { s: 
         )}
       </section>
 
+      {team && (
+        <section class="panel" data-team-leads>
+          <div class="panel-head">
+            <h2>{t('Leads by salesperson, last 30 days')}</h2>
+            <a class="link" href="/admin/team">{t('Sales team')}</a>
+          </div>
+          <ul class="team-leads">
+            {team.map((r) => (
+              <li>
+                <a href={`/admin/enquiries?rep=${r.id ?? -1}`}>
+                  <span>{r.id ? r.name : t('No salesperson (the store)')}</span>
+                  <strong>{r.n}</strong>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section class="panel" data-tour="visits">
         <div class="panel-head">
           <h2>{t('Visits, last 30 days')}</h2>
@@ -214,7 +233,7 @@ export function Dashboard({ s, stats, recent, enquiries, visits, notice }: { s: 
   );
 }
 
-function ProductTable({ s, items, selectable = false }: { s: Settings; items: ProductRow[]; selectable?: boolean }) {
+function ProductTable({ s, items, selectable = false, team = {} }: { s: Settings; items: ProductRow[]; selectable?: boolean; team?: Record<number, string> }) {
   const t = tr(s);
   const w = words(s);
   const labels = availabilityLabels(s);
@@ -251,6 +270,7 @@ function ProductTable({ s, items, selectable = false }: { s: Settings; items: Pr
             <span class="ptable-price">{formatPriceRange(p, s)}</span>
             <span class="ptable-badges">
               {p.published ? <span class="badge badge-ok">{t('Visible')}</span> : <span class="badge">{t('Hidden')}</span>}
+              {p.added_by && team[p.added_by] && !p.published ? <span class="badge badge-brand" data-added-by>{t('Added by {name}: waiting for you', { name: team[p.added_by] })}</span> : null}
               {p.featured ? <span class="badge badge-brand">{t('Featured')}</span> : null}
               {p.availability !== 'in_stock' && <span class="badge badge-warn">{labels[p.availability as Availability]}</span>}
               {(p.enquiry_count ?? 0) > 0 && <span class="badge" title={t('Enquiries in the last 30 days')}>{enquiriesText(t, p.enquiry_count ?? 0)}</span>}
@@ -264,7 +284,7 @@ function ProductTable({ s, items, selectable = false }: { s: Settings; items: Pr
 
 type ListFilters = { q: string; status: string; categoryId: number | null; sort: string };
 
-export function ProductsList({ s, url, filters, categories, result, notice }: { s: Settings; url: URL; filters: ListFilters; categories: Category[]; result: { items: ProductRow[]; total: number; page: number; pages: number }; notice?: string }) {
+export function ProductsList({ s, url, filters, categories, result, notice, team = {} }: { s: Settings; url: URL; filters: ListFilters; categories: Category[]; result: { items: ProductRow[]; total: number; page: number; pages: number }; notice?: string; team?: Record<number, string> }) {
   const t = tr(s);
   const w = words(s);
   const labels = availabilityLabels(s);
@@ -344,7 +364,7 @@ export function ProductsList({ s, url, filters, categories, result, notice }: { 
       </form>
 
       <section class="panel panel-flush">
-        <ProductTable s={s} items={result.items} selectable />
+        <ProductTable s={s} items={result.items} selectable team={team} />
       </section>
       <Pagination s={s} page={result.page} pages={result.pages} baseUrl={url} />
     </AdminLayout>
@@ -1038,6 +1058,16 @@ const ACTIVITY: Record<string, string> = {
   usage_guard_off: msg('Upload guard turned off'),
   enquiry: msg('Enquiry'),
   guide_done: msg('Finished the admin tour'),
+  team_added: msg('Added a salesperson'),
+  team_changed: msg('Changed a salesperson'),
+  team_link: msg('Made a password link for a salesperson'),
+  team_on: msg('Switched a salesperson on'),
+  team_off: msg('Switched a salesperson off'),
+  team_removed: msg('Removed a salesperson'),
+  password_set: msg('Set their password'),
+  feature_on: msg('Sales team switched on'),
+  feature_off: msg('Sales team switched off'),
+  feature_changed: msg('Sales team limit changed'),
 };
 const BULK: Record<string, string> = {
   publish: msg('Show in store'), unpublish: msg('Hide from store'), feature: msg('Feature on home page'), unfeature: msg('Stop featuring'),

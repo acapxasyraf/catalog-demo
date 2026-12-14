@@ -258,7 +258,7 @@ sections.routing = async (browser) => {
   await state.ali.goto(BASE + '/admin/enquiries');
   ok((await state.ali.$$('.inbox-row')).length === 1, 'Ali sees his one lead');
   // A buyer without a link, and an unknown code.
-  const plain = await (await browser.newContext({ userAgent: UA })).newPage();
+  const plain = await (await browser.newContext({ userAgent: UA.replace('17_0', '17_4') })).newPage(); // another visitor
   await plain.goto(`${BASE}/p/${state.shownSlug}?s=nobody`);
   ok(!(await plain.isVisible('.rep-bar')), 'An unknown code is ignored');
   const wa2 = await plain.getAttribute('a[data-track=whatsapp]', 'href');
@@ -281,6 +281,22 @@ sections.private = async () => {
   // Owner CSV keeps them; a salesperson cannot export.
   const csv = await (await state.owner.request.get(BASE + '/admin/products/export.csv')).text();
   ok(/lowest_price/.test(csv.split('\n')[0]) && /private_note/.test(csv.split('\n')[0]) && csv.includes('NOTE-SHOWN-SECRET'), 'Owner CSV export has lowest_price and private_note');
+};
+
+sections.reporting = async () => {
+  log('# Owner reports');
+  const o = state.owner;
+  await o.goto(BASE + '/admin');
+  const card = await o.textContent('[data-team-leads]');
+  ok(/Ali Rahman\s*1(?!\d)/.test(card) && /No salesperson \(the store\)\s*\d+/.test(card), 'Overview: leads by salesperson (Ali 1, then the store’s own)');
+  await o.goto(BASE + '/admin/enquiries?rep=-1');
+  ok((await o.$$('.inbox-row')).length > 0 && !(await o.$('[data-rep-name]')), 'Inbox filter: the store’s own leads, none of Ali’s');
+  const csv = await (await o.request.get(BASE + '/admin/enquiries/export.csv')).text();
+  ok(/Salesperson/.test(csv.split('\n')[0]) && csv.includes('Ali Rahman'), 'Enquiries CSV has a Salesperson column');
+  await o.goto(BASE + '/admin/products?q=civic');
+  ok((await o.textContent('[data-added-by]')).includes('Ali Rahman'), 'Owner list: "Added by Ali Rahman: waiting for you"');
+  await o.goto(BASE + '/admin/account');
+  ok((await o.textContent('main')).includes('Added a salesperson'), 'Activity log names the team changes');
 };
 
 sections.lifecycle = async (browser) => {
