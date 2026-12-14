@@ -402,6 +402,34 @@ sections.sales = async (browser) => {
   await features({ reviews: { on: true }, team: { on: true } });
 };
 
+sections.guide = async () => {
+  log('# Guide and Malay');
+  const o = state.owner;
+  await o.goto(BASE + '/admin/guide');
+  ok(await o.isVisible('article#reviews'), 'Reviews on: the guide has the Reviews article');
+  await o.goto(BASE + '/admin/reviews');
+  ok((await o.getAttribute('a.help-link', 'href') || '').endsWith('/admin/guide#reviews'), 'Help on the Reviews page opens that article');
+  await features({ reviews: { on: false }, team: { on: true } });
+  await o.goto(BASE + '/admin/guide');
+  ok(!(await o.isVisible('article#reviews')), 'Reviews off: no Reviews article');
+  await features({ reviews: { on: true }, team: { on: true } });
+
+  // Admin and site in Malay: no English left on the review pages.
+  sql(`UPDATE settings SET value = json_set(value, '$.adminLanguage', 'ms') WHERE key = 'store'`);
+  const english = ['Waiting', 'On the site', 'Review settings', 'Links not used yet', 'Ask for a review', 'Show reviews on the site', 'Reply', 'From a review link'];
+  await o.goto(BASE + '/admin/reviews');
+  // Buyers' own words (e.g. the name "Waiting Wanda") are not interface text.
+  let text = (await o.textContent('main')).replace(/Waiting Wanda/g, '');
+  ok(text.includes('Menunggu') && text.includes('Tetapan ulasan'), 'Admin Reviews page is in Malay');
+  ok(english.every((w) => !text.includes(w)), 'No English left on the admin Reviews page: ' + english.filter((w) => text.includes(w)).join(', '));
+  await o.goto(BASE + '/admin/guide');
+  ok((await o.textContent('article#reviews h2')) === 'Ulasan', 'The Reviews article is in Malay');
+  await o.goto(BASE + '/ms/reviews');
+  text = await o.textContent('main');
+  ok(text.includes('Apa kata pembeli') && !/What buyers say|reviews on the site|Write a review|Reply from/.test(text), 'Malay public reviews page has no English');
+  sql(`UPDATE settings SET value = json_set(value, '$.adminLanguage', 'en') WHERE key = 'store'`);
+};
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
