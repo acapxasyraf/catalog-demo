@@ -72,3 +72,65 @@ export async function cancelReviewLink(db: D1Database, id: string): Promise<Link
   await db.prepare("UPDATE review_links SET cancelled_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(id).run();
   return { productId: row.product_id, enquiryId: row.enquiry_id, memberId: row.team_member_id };
 }
+
+export type ReviewInput = { rating: number; body: string; name: string; note: string };
+export type ReviewProblems = Partial<Record<'rating' | 'name' | 'body' | 'note', string>>;
+type T = (s: string, v?: Record<string, string | number>) => string;
+
+/** Reads and checks a review form. Text is kept as typed (trimmed); pages escape it when they show it. */
+export function readReviewForm(f: Record<string, unknown>, t: T): { input: ReviewInput; problems: ReviewProblems } {
+  const str = (k: string) => (typeof f[k] === 'string' ? (f[k] as string).replace(/\r\n/g, '\n').trim() : '');
+  const rating = Number(f.rating);
+  const input = { rating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : 0, body: str('body'), name: str('name').replace(/\s+/g, ' '), note: str('note') };
+  const problems: ReviewProblems = {};
+  if (!input.rating) problems.rating = t('Choose from 1 to 5 stars.');
+  if (!input.name) problems.name = t('Enter your name.');
+  else if (input.name.length > 60) problems.name = t('Keep your name to {n} characters.', { n: 60 });
+  if (input.body.length > 1000) problems.body = t('Keep it to {n} characters.', { n: 1000 });
+  if (input.note.length > 1000) problems.note = t('Keep it to {n} characters.', { n: 1000 });
+  return { input, problems };
+}
+
+export type OpenLink = {
+  id: string;
+  product: { id: number; title: string; image_key: string | null } | null;
+  member: { id: number; name: string; photo: string | null; active: number } | null;
+};
+
+/** A link that can still be used: not used, not cancelled, not expired. */
+export async function openLink(db: D1Database, token: string): Promise<OpenLink | null> {
+  const id = await sha256(token);
+  const row = await db
+    .prepare(
+      `SELECT l.id, p.id AS pid, p.title, (SELECT key FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort, i.id LIMIT 1) AS image_key,
+              m.id AS mid, m.name AS mname, m.photo, m.active
+         FROM review_links l LEFT JOIN products p ON p.id = l.product_id LEFT JOIN team_members m ON m.id = l.team_member_id
+        WHERE l.id = ? AND l.used_at IS NULL AND l.cancelled_at IS NULL AND l.expires_at > ?`,
+    )
+    .bind(id, Math.floor(Date.now() / 1000))
+    .first<{ id: string; pid: number | null; title: string | null; image_key: string | null; mid: number | null; mname: string | null; photo: string | null; active: number | null }>();
+  if (!row) return null;
+  return {
+    id: row.id,
+    product: row.pid ? { id: row.pid, title: row.title ?? '', image_key: row.image_key } : null,
+    member: row.mid ? { id: row.mid, name: row.mname ?? '', photo: row.photo, active: row.active ?? 0 } : null,
+  };
+}
+
+/**
+ * Saves a review through a link and uses the link up, in one batch: the insert happens only while the
+ * link is still open, so a second submit (another tab, a double tap) stores nothing. Returns the new id.
+ */
+export async function addLinkReview(db: D1Database, linkId: string, r: ReviewInput, status: 'waiting' | 'shown', lang: string): Promise<number | null> {
+  const now = Math.floor(Date.now() / 1000);
+  const res = await db.batch([
+    db.prepare(
+      `INSERT INTO reviews (product_id, enquiry_id, team_member_id, team_member_name, rating, body, name, private_note, source, status, lang)
+       SELECT (SELECT id FROM products WHERE id = l.product_id), l.enquiry_id, l.team_member_id, COALESCE((SELECT name FROM team_members WHERE id = l.team_member_id), ''),
+              ?, ?, ?, ?, 'link', ?, ?
+         FROM review_links l WHERE l.id = ? AND l.used_at IS NULL AND l.cancelled_at IS NULL AND l.expires_at > ?`,
+    ).bind(r.rating, r.body, r.name, r.note, status, lang, linkId, now),
+    db.prepare("UPDATE review_links SET used_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), review_id = last_insert_rowid() WHERE id = ? AND used_at IS NULL AND changes() = 1").bind(linkId),
+  ]);
+  return res[0].meta.changes === 1 ? Number(res[0].meta.last_row_id) : null;
+}

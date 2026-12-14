@@ -140,6 +140,56 @@ sections.links = async (browser) => {
   ok(new URL(a.url()).pathname === '/admin', 'Salesperson has no Reviews page');
 };
 
+sections.buyer = async (browser) => {
+  log('# Buyer reviews through a link');
+  const bctx = await browser.newContext({ userAgent: PHONE, viewport: { width: 390, height: 800 } });
+  const b = await bctx.newPage();
+  let r = await b.goto(state.link1);
+  ok(r.status() === 410 && (await b.textContent('h1')).includes('already been used or has expired'), 'A cancelled link says it cannot be used');
+  r = await b.goto(state.link);
+  ok(r.status() === 200 && (await b.getAttribute('meta[name=robots]', 'content')).includes('noindex'), 'The review page opens and is not indexed');
+  ok(await b.isVisible('[data-review-product]'), 'It shows the listing the buyer asked about');
+  // Missing rating: error, typed text kept.
+  await b.fill('textarea[name=body]', 'Typed before the stars');
+  await b.fill('input[name=name]', 'Siti');
+  await b.evaluate(() => { document.querySelector('[data-review-form]').noValidate = true; });
+  await Promise.all([b.waitForLoadState('networkidle'), b.click('[data-review-form] button[type=submit]')]);
+  ok(await b.isVisible('[data-error=rating]') && (await b.inputValue('textarea[name=body]')) === 'Typed before the stars', 'No stars: asked again, text kept');
+  // A real review, with markup that must stay text and a private note.
+  await b.click('label[for=star-5]');
+  ok(await b.isChecked('#star-5'), 'Tapping the fifth star picks 5');
+  await b.fill('textarea[name=body]', 'Great car <b>bold</b><script>window.__pwned=1</script> and honest seller');
+  await b.fill('input[name=name]', 'Siti <i>A</i>');
+  await b.fill('textarea[name=note]', NOTE);
+  await Promise.all([b.waitForLoadState('networkidle'), b.click('[data-review-form] button[type=submit]')]);
+  ok(await b.isVisible('[data-review-thanks]'), 'Thank-you page');
+  const rev = rows('SELECT * FROM reviews');
+  ok(rev.length === 1 && rev[0].status === 'waiting' && rev[0].source === 'link' && rev[0].rating === 5 && rev[0].product_id, 'Stored, waiting for the owner, with the listing');
+  ok(rev[0].private_note === NOTE && rev[0].body.includes('<script>'), 'Stored as typed (escaped when shown)');
+  state.reviewId = rev[0].id;
+  // The same link again (another tab, a double tap): refused, still one review.
+  const again = await bctx.request.post(state.link, { form: { rating: '1', name: 'Again', body: '', note: '' }, maxRedirects: 0 });
+  ok(again.status() === 410 && rows('SELECT COUNT(*) AS n FROM reviews')[0].n === 1, 'A link works once');
+  ok(rows("SELECT COUNT(*) AS n FROM activity WHERE action = 'review_received'")[0].n === 1, 'Received review is in the activity log');
+  // Ali's link credits him.
+  await b.goto(state.aliLink);
+  ok((await b.textContent('[data-review-member]')).includes('Ali Rahman'), 'Ali’s link names him');
+  await b.click('label[for=star-4]');
+  await b.fill('input[name=name]', 'Ahmad');
+  await Promise.all([b.waitForLoadState('networkidle'), b.click('[data-review-form] button[type=submit]')]);
+  const ali = rows('SELECT team_member_id AS m, team_member_name AS n FROM reviews WHERE name = \'Ahmad\'')[0];
+  ok(ali && ali.m === state.aliId && ali.n === 'Ali Rahman', 'Review credited to Ali');
+  // An expired link.
+  const o = state.owner;
+  await o.goto(BASE + '/admin/reviews');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-ask-review]')]);
+  const old = await o.inputValue('[data-review-link] input');
+  sql('UPDATE review_links SET expires_at = 1 WHERE used_at IS NULL AND cancelled_at IS NULL');
+  r = await b.goto(old);
+  ok(r.status() === 410, 'An expired link says so');
+  await bctx.close();
+};
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);

@@ -1,6 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { addLinkReview, openLink, readReviewForm, reviewsOn, type OpenLink } from '../lib/reviews';
+import { logActivity } from '../lib/activity';
+import { ReviewLinkFormPage, ReviewThanksPage, type ReviewFor } from '../views/site/review';
 import { setCookie } from 'hono/cookie';
-import { REP_COOKIE, REP_DAYS, activeRep } from '../lib/team';
+import { REP_COOKIE, REP_DAYS, activeRep, teamOn } from '../lib/team';
 import { placeholderSvg } from '../lib/placeholder';
 import {
   categoryCounts, correctQuery, facetCounts, featuredProducts, getProductBySlug, listCategories, listProducts, newestProducts,
@@ -9,7 +12,7 @@ import {
 import type { AppEnv, ProductRow } from '../lib/types';
 import { clampInt, mediaUrl, parseMoney } from '../lib/util';
 import { words } from '../lib/wording';
-import { tr } from '../lib/i18n';
+import { href, tr, ui } from '../lib/i18n';
 import { kindOf } from '../lib/kinds';
 import { ensureListingsCurrent } from '../lib/listings';
 import { llmsTxt, merchantFeed, productMarkdown, robotsTxt } from '../lib/aiseo';
@@ -198,6 +201,46 @@ const xml = (body: string) =>
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // A salesperson's link (template 1.8): remembers them on this phone for 30 days, then opens the home page.
+/** Reviews (template 1.9): a buyer reviews the store through a one-time link. */
+const reviewLinkGone = (c: Context<AppEnv>) => {
+  const s = c.get('settings');
+  const t = tr(s);
+  return c.html(<MessagePage s={s} code={410} title={t('This review link has already been used or has expired')} text={t('Thank you! If you still want to tell us something, contact {store}.', { store: s.storeName })} />, 410);
+};
+
+site.get('/r/:token{[A-Za-z0-9_-]{20,100}}', async (c) => {
+  const s = c.get('settings');
+  if (!reviewsOn(c.env, s)) return c.notFound();
+  const link = await openLink(c.env.DB, c.req.param('token'));
+  if (!link) return reviewLinkGone(c);
+  c.header('Cache-Control', 'no-store');
+  return c.html(<ReviewLinkFormPage s={s} action={href(s, `/r/${c.req.param('token')}`)} about={aboutLink(c, link)} draft={{ rating: 0, body: '', name: '', note: '' }} errors={{}} />);
+});
+
+site.post('/r/:token{[A-Za-z0-9_-]{20,100}}', async (c) => {
+  const s = c.get('settings');
+  if (!reviewsOn(c.env, s)) return c.notFound();
+  const db = c.env.DB;
+  const link = await openLink(db, c.req.param('token'));
+  if (!link) return reviewLinkGone(c);
+  const t = tr(s);
+  const { input, problems } = readReviewForm(await c.req.parseBody(), t);
+  if (Object.keys(problems).length) {
+    return c.html(<ReviewLinkFormPage s={s} action={href(s, `/r/${c.req.param('token')}`)} about={aboutLink(c, link)} draft={input} errors={problems} />, 400);
+  }
+  const status = s.reviews.auto ? 'shown' : 'waiting';
+  const id = await addLinkReview(db, link.id, input, status, ui(s).lang);
+  if (!id) return reviewLinkGone(c);
+  await logActivity(db, 'visitor', 'review_received', `★${input.rating} · ${link.product?.title ?? 'store'}`).run();
+  return c.html(<ReviewThanksPage s={s} shown={status === 'shown' && s.reviews.show} />);
+});
+
+/** What the review page shows: the listing, and the salesperson while they are active and Sales team is on. */
+const aboutLink = (c: Context<AppEnv>, link: OpenLink): ReviewFor => ({
+  product: link.product ? { title: link.product.title, image_key: link.product.image_key } : null,
+  member: link.member && link.member.active && teamOn(c.env, c.get('settings')) ? { name: link.member.name, photo: link.member.photo } : null,
+});
+
 site.get('/s/:code{[a-z0-9-]{1,40}}', async (c) => {
   const s = c.get('settings');
   const rep = await activeRep(c.env, s, c.req.param('code'));
