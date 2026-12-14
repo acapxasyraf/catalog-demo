@@ -34,6 +34,8 @@ import { isKind, kindOf, parseAttrs } from '../lib/kinds';
 import { GuidePage } from '../views/admin/guide';
 import { listMembers, memberByUser, salesAllowed, teamOn, type Member } from '../lib/team';
 import { team } from './team';
+import { reviews } from './reviews';
+import { reviewsOn } from '../lib/reviews';
 import { SalesHome, StockPage, StockView } from '../views/admin/sales';
 
 export const admin = new Hono<AppEnv>();
@@ -321,17 +323,19 @@ admin.use('*', async (c, next) => {
   const user = c.get('user');
   // A salesperson counts the leads they can see: their own, or everyone's.
   const mine = user.member && user.member.perms.leads !== 'all';
-  const [usageRow, unread] = await db.batch([
+  const showReviews = !user.member && reviewsOn(c.env, c.get('settings'));
+  const [usageRow, unread, unseen] = await db.batch([
     db.prepare("SELECT value FROM settings WHERE key = 'usage'"),
     mine
       ? db.prepare("SELECT COUNT(*) AS n FROM enquiries WHERE status = 'new' AND team_member_id = ?").bind(user.member!.id)
       : db.prepare("SELECT COUNT(*) AS n FROM enquiries WHERE status = 'new'"),
+    showReviews ? db.prepare('SELECT COUNT(*) AS n FROM reviews WHERE seen_at IS NULL') : db.prepare('SELECT 0 AS n'),
   ]);
   let usage: UsageSnapshot | null = null;
   try { usage = usageRow.results[0] ? JSON.parse((usageRow.results[0] as { value: string }).value) : null; } catch { /* re-measured below */ }
   const hub = !!(c.env.HUB_URL && c.env.HUB_SECRET);
   const unreadN = user.member?.perms.leads === 'none' ? 0 : (unread.results[0] as { n: number }).n;
-  c.get('settings').admin = { usage, unread: unreadN, support: user.support, hub, tour: tourState(user, hub), team: teamOn(c.env, c.get('settings')), sales: user.member };
+  c.get('settings').admin = { usage, unread: unreadN, support: user.support, hub, tour: tourState(user, hub), team: teamOn(c.env, c.get('settings')), sales: user.member, reviews: showReviews, reviewsUnseen: (unseen.results[0] as { n: number }).n };
   // Listings written before this template version are brought in line with their types once.
   await ensureListingsCurrent(db, c.get('settings'));
   // The daily cron keeps this fresh; this covers stores deployed without it.
@@ -1480,3 +1484,5 @@ admin.post('/usage/check', async (c) => {
 
 // The owner's Sales team page (template 1.8), behind the same sign-in and access checks.
 admin.route('/team', team);
+// The owner's Reviews page (template 1.9).
+admin.route('/reviews', reviews);
