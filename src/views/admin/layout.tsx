@@ -6,7 +6,7 @@ import { ASSET_VERSION, Monogram, themeStyle } from '../site/layout';
 import { words } from '../../lib/wording';
 import { clientTextsJson, tr, ui, type T } from '../../lib/i18n';
 import { BLOCK_AT, level, worst, type Meter } from '../../lib/usage';
-import { HELP_FOR, fill, tourSteps } from '../../lib/guide';
+import { HELP_FOR, SALES_HELP, fill, tourSteps } from '../../lib/guide';
 
 export type Section = 'dashboard' | 'products' | 'enquiries' | 'categories' | 'settings' | 'appearance' | 'texts' | 'usage' | 'account' | 'guide' | 'seo' | 'team' | 'stock';
 
@@ -98,7 +98,7 @@ export function AdminLayout({ s, title, section, notice, error, children, action
             <div class="admin-actions">
               {actions}
               {section !== 'guide' && (
-                <a class="btn btn-ghost help-link" href={`/admin/guide#${HELP_FOR[section] ?? 'start'}`} title={t('Help with this page')}>
+                <a class="btn btn-ghost help-link" href={`/admin/guide#${(sales ? SALES_HELP[section] : HELP_FOR[section]) ?? (sales ? 'sales-link' : 'start')}`} title={t('Help with this page')}>
                   <IconHelp /> <span>{t('Help')}</span>
                 </a>
               )}
@@ -182,7 +182,7 @@ function TourData({ s, index, mandatory }: { s: Settings; index: number; mandato
   const data = {
     index,
     mandatory,
-    steps: tourSteps(!!s.admin?.hub).map((st) => ({
+    steps: tourSteps(!!s.admin?.hub, !!s.admin?.sales).map((st) => ({
       id: st.id, page: st.page, target: st.target ?? [], click: !!st.click,
       title: fill(st.title[lang], w), text: fill(st.text[lang], w),
     })),

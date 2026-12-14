@@ -123,6 +123,14 @@ sections.team = async (browser) => {
   await a.fill('input[name=password]', ALI.password);
   await Promise.all([a.waitForLoadState('networkidle'), a.click('form button[type=submit]')]);
   ok(a.url().includes('/admin'), 'Ali is signed in after setting a password');
+  const tour = JSON.parse(await a.$eval('#tour-data', (x) => x.textContent));
+  ok(tour.mandatory && tour.steps.map((x) => x.id).join() === 'sales-welcome,sales-link,sales-share,sales-done', 'His first login starts the salesperson tour, not the owner’s');
+  await a.goto(BASE + '/admin/stock');
+  ok(a.url() === BASE + '/admin', 'Until he finishes it, admin pages lead back to the tour');
+  await post(a, '/admin/guide/done', {});
+  await a.goto(BASE + '/admin/guide');
+  const arts = await a.$$eval('article.guide-article', (xs) => xs.map((x) => x.id));
+  ok(arts.join() === 'sales-link,sales-leads', `His guide has the salesperson articles only (${arts.join()})`);
   state.ali = a;
   state.aliCtx = actx;
   const st = await signed('GET', '/api/hub/status');

@@ -308,10 +308,10 @@ const s_on = (on: boolean) => (on ? 'on' : 'off');
  * guide is optional and can be left at any time. Support sessions never see it.
  */
 function tourState(user: AdminUser, hub: boolean): { index: number; mandatory: boolean } | null {
-  if (user.support || user.role === 'sales') return null;
+  if (user.support) return null;
   const mandatory = !user.guideDoneAt;
   if (!mandatory && user.guideStep == null) return null;
-  const last = tourSteps(hub).length - 1;
+  const last = tourSteps(hub, user.role === 'sales').length - 1;
   return { index: Math.max(0, Math.min(last, user.guideStep ?? 0)), mandatory };
 }
 
@@ -343,7 +343,7 @@ admin.use('*', async (c, next) => {
 admin.use('*', async (c, next) => {
   const tour = c.get('settings').admin?.tour;
   if (tour?.mandatory && c.req.method === 'GET' && !c.req.path.startsWith('/admin/guide/') && !c.req.path.endsWith('.csv')) {
-    const page = tourSteps(c.get('settings').admin!.hub)[tour.index].page;
+    const page = tourSteps(c.get('settings').admin!.hub, !!c.get('user').member)[tour.index].page;
     if (c.req.path.replace(/\/$/, '') !== page.replace(/\/$/, '')) return c.redirect(page);
   }
   await next();
@@ -360,7 +360,7 @@ admin.post('/guide/progress', async (c) => {
   const tour = c.get('settings').admin?.tour;
   if (user.support || !tour) return c.json({ ok: false }, 409);
   const body = await c.req.json<{ step?: unknown }>().catch(() => ({ step: undefined }));
-  const last = tourSteps(c.get('settings').admin!.hub).length - 1;
+  const last = tourSteps(c.get('settings').admin!.hub, !!user.member).length - 1;
   const step = Math.max(0, Math.min(last, Math.floor(Number(body.step) || 0)));
   await c.env.DB.prepare('UPDATE admin_users SET guide_step = ? WHERE id = ?').bind(step, user.id).run();
   return c.json({ ok: true, step });
@@ -371,7 +371,7 @@ admin.post('/guide/done', async (c) => {
   const first = !user.guideDoneAt;
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE admin_users SET guide_done_at = COALESCE(guide_done_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), guide_step = NULL WHERE id = ?").bind(user.id),
-    ...(first ? [logActivity(c.env.DB, 'owner', 'guide_done')] : []),
+    ...(first ? [user.member ? logActivity(c.env.DB, 'sales', 'guide_done', user.member.name) : logActivity(c.env.DB, 'owner', 'guide_done')] : []),
   ]);
   return c.redirect(first ? '/admin?n=tour_done' : '/admin/guide?n=tour_done');
 });
