@@ -205,11 +205,11 @@ export async function reviewSummary(db: D1Database): Promise<ReviewSummary> {
  * Shown reviews, newest first. A salesperson is named ("Served by") only while they are active and
  * Sales team is on (`team`).
  */
-export async function publicReviews(db: D1Database, opts: { team: boolean; productId?: number; page?: number; perPage?: number }) {
+export async function publicReviews(db: D1Database, opts: { team: boolean; productId?: number; memberId?: number; page?: number; perPage?: number }) {
   const per = opts.perPage ?? REVIEWS_PER_PAGE;
   const page = Math.max(1, opts.page ?? 1);
-  const where = opts.productId ? "r.status = 'shown' AND r.product_id = ?" : "r.status = 'shown'";
-  const args = opts.productId ? [opts.productId] : [];
+  const where = ["r.status = 'shown'", ...(opts.productId ? ['r.product_id = ?'] : []), ...(opts.memberId ? ['r.team_member_id = ?'] : [])].join(' AND ');
+  const args = [...(opts.productId ? [opts.productId] : []), ...(opts.memberId ? [opts.memberId] : [])];
   const [rows, count] = await db.batch([
     db.prepare(
       `SELECT r.id, r.rating, r.body, r.name, r.source, r.reply, r.created_at, p.title, CASE WHEN p.published = 1 THEN p.slug END AS slug,

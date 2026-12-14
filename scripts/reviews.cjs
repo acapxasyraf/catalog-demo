@@ -380,6 +380,28 @@ sections.open = async (browser) => {
   await vctx.close();
 };
 
+sections.sales = async (browser) => {
+  log('# Salesperson: Your reviews');
+  // Switching Ali off in the public section signed him out: sign in again.
+  const a = await signIn(await browser.newContext(), ALI);
+  const o = state.owner;
+  sql(`UPDATE reviews SET private_note = 'ALI-SECRET-NOTE' WHERE name = 'Ahmad'`);
+  sql(`INSERT INTO reviews (rating, name, source, status, team_member_id, team_member_name) VALUES (1, 'Waiting Wanda', 'link', 'waiting', ${state.aliId}, 'Ali Rahman')`);
+  await a.goto(BASE + '/admin');
+  const panel = await a.textContent('[data-my-reviews]');
+  ok(panel.includes('Ahmad') && panel.includes('4.0 from 1 review on the site'), 'Ali sees his shown review and its average');
+  ok(!panel.includes('Waiting Wanda') && !(await a.content()).includes('ALI-SECRET-NOTE'), 'Never waiting reviews or private notes');
+  const ahmad = rows("SELECT id FROM reviews WHERE name = 'Ahmad'")[0].id;
+  await post(o, `/admin/reviews/${ahmad}/hide`, {});
+  await a.goto(BASE + '/admin');
+  ok(!(await a.textContent('[data-my-reviews]')).includes('Ahmad'), 'Hidden reviews disappear from his view (and his average)');
+  await post(o, `/admin/reviews/${ahmad}/show`, {});
+  await features({ reviews: { on: false }, team: { on: true } });
+  await a.goto(BASE + '/admin');
+  ok(!(await a.isVisible('[data-my-reviews]')), 'Reviews off: no panel');
+  await features({ reviews: { on: true }, team: { on: true } });
+};
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);

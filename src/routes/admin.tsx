@@ -35,7 +35,7 @@ import { GuidePage } from '../views/admin/guide';
 import { listMembers, memberByUser, salesAllowed, teamOn, type Member } from '../lib/team';
 import { team } from './team';
 import { reviews } from './reviews';
-import { reviewsOn } from '../lib/reviews';
+import { publicReviews, reviewsOn, type PublicReview } from '../lib/reviews';
 import { SalesHome, StockPage, StockView } from '../views/admin/sales';
 
 export const admin = new Hono<AppEnv>();
@@ -1428,13 +1428,15 @@ async function salesHome(c: C, m: Member) {
   const db = c.env.DB;
   const leadWhere = m.perms.leads === 'all' ? '' : 'AND team_member_id = ?';
   const leadArgs = m.perms.leads === 'all' ? [] : [m.id];
-  const [newest, leads] = await Promise.all([
+  const [newest, leads, reviews] = await Promise.all([
     listProducts(db, { page: 1, pageSize: 6, includeUnpublished: true, visibleTo: { memberId: m.id, hidden: m.perms.hidden }, sort: 'newest' }),
     m.perms.leads === 'none'
       ? Promise.resolve(null)
       : db.prepare(`SELECT COUNT(*) AS week, COALESCE(SUM(status = 'new'), 0) AS fresh FROM enquiries WHERE created_at >= datetime('now', '-7 days') ${leadWhere}`).bind(...leadArgs).first<{ week: number; fresh: number }>(),
+    // Reviews (1.9): only what buyers can see, so nothing tells them what the owner hid.
+    reviewsOn(c.env, c.get('settings')) ? publicReviews(db, { team: true, memberId: m.id, perPage: 3 }) : Promise.resolve(null),
   ]);
-  return c.html(<SalesHome s={c.get('settings')} origin={storeOrigin(c)} m={m} leads={leads} newest={newest.items} />);
+  return c.html(<SalesHome s={c.get('settings')} origin={storeOrigin(c)} m={m} leads={leads} newest={newest.items} reviews={reviews} />);
 }
 
 const stockMember = (c: C) => c.get('user').member!;
