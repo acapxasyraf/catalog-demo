@@ -101,6 +101,17 @@ export async function uniqueCode(db: D1Database, name: string): Promise<string> 
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
+/** The cookie that remembers which salesperson's link a buyer came through. */
+export const REP_COOKIE = 'rep';
+export const REP_DAYS = 30;
+
+/** The active salesperson for a link code, while the feature is on; null otherwise. */
+export async function activeRep(env: Pick<Env, 'HUB_SECRET' | 'DB'>, s: Pick<Settings, 'features'>, code: string | undefined | null) {
+  if (!code || !teamOn(env, s)) return null;
+  const m = await memberByCode(env.DB, code.toLowerCase());
+  return m && m.active ? { id: m.id, name: m.name, code: m.code, whatsapp: m.whatsapp, phone: m.phone, photo: m.photo } : null;
+}
+
 /**
  * What a salesperson may open. Everything not listed here is the owner's, so a new admin page is
  * closed to salespeople until it is added on purpose.

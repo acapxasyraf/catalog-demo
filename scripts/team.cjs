@@ -229,6 +229,122 @@ sections.stock = async () => {
   await setPerms({ hidden: true, lowest: false, notes: false, edit: false, leads: 'own' });
 };
 
+const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const tap = (page, method = 'whatsapp') => page.evaluate(async (m) => {
+  const a = document.querySelector('article[data-product-id]');
+  await fetch('/api/enquiry', { method: 'POST', body: JSON.stringify({ product_id: a ? Number(a.dataset.productId) : null, method: m, lang: 'en' }) });
+}, method);
+
+sections.routing = async (browser) => {
+  log('# Personal links (buyers)');
+  const ctx = await browser.newContext({ userAgent: UA });
+  const b = await ctx.newPage();
+  const r = await b.request.get(BASE + '/s/ali-rahman', { maxRedirects: 0 });
+  ok(r.status() === 302 && r.headers().location === '/' && /rep=ali-rahman/.test(r.headers()['set-cookie'] || ''), '/s/ali-rahman remembers Ali and opens the home page');
+  await b.goto(BASE + '/s/ali-rahman');
+  ok(await b.isVisible('[data-rep="ali-rahman"]'), 'Pages show "Your salesperson: Ali Rahman"');
+  await b.goto(`${BASE}/p/${state.shownSlug}`);
+  const wa = await b.getAttribute('.contactbar a[data-track=whatsapp], a[data-track=whatsapp]', 'href');
+  ok(wa.startsWith('https://wa.me/60123456789?'), 'Listing WhatsApp button goes to Ali');
+  const ld = await b.$$eval('script[type="application/ld+json"]', (xs) => xs.map((x) => x.textContent).join(''));
+  ok(!ld.includes('60123456789') && !ld.includes('345 6789'), 'Structured data keeps the store’s own number');
+  await tap(b);
+  await b.goto(`${BASE}/p/${state.shownSlug}?s=ali-rahman`);
+  ok(b.url() === `${BASE}/p/${state.shownSlug}`, '?s= is dropped from the address after it is remembered');
+  // The lead is his.
+  const o = state.owner;
+  await o.goto(BASE + '/admin/enquiries');
+  ok((await o.textContent('.inbox, main')).includes('Ali Rahman'), 'Owner inbox names Ali on the lead');
+  await state.ali.goto(BASE + '/admin/enquiries');
+  ok((await state.ali.$$('.inbox-row')).length === 1, 'Ali sees his one lead');
+  // A buyer without a link, and an unknown code.
+  const plain = await (await browser.newContext({ userAgent: UA })).newPage();
+  await plain.goto(`${BASE}/p/${state.shownSlug}?s=nobody`);
+  ok(!(await plain.isVisible('.rep-bar')), 'An unknown code is ignored');
+  const wa2 = await plain.getAttribute('a[data-track=whatsapp]', 'href');
+  ok(!wa2.includes('60123456789'), 'Without a link, WhatsApp goes to the store');
+  await tap(plain);
+  await state.ali.goto(BASE + '/admin/enquiries');
+  ok((await state.ali.$$('.inbox-row')).length === 1, 'Store leads are not in Ali’s list');
+  state.buyer = b;
+};
+
+sections.private = async () => {
+  log('# Owner-only fields never reach buyers');
+  const pages = [`/p/${state.shownSlug}`, `/p/${state.shownSlug}.md`, '/llms.txt', '/feeds/products.xml', '/sitemap.xml', '/products', '/'];
+  for (const p of pages) {
+    const txt = await fetch(BASE + p).then((x) => x.text());
+    ok(!txt.includes('NOTE-SHOWN-SECRET') && !txt.includes('Encik Zul') && !/lowest/i.test(txt), `${p} has no private note or lowest price`);
+  }
+  const found = await fetch(BASE + '/products?q=NOTE-SHOWN-SECRET').then((x) => x.text());
+  ok(!found.includes(`/p/${state.shownSlug}`), 'Searching for words in a private note finds nothing');
+  // Owner CSV keeps them; a salesperson cannot export.
+  const csv = await (await state.owner.request.get(BASE + '/admin/products/export.csv')).text();
+  ok(/lowest_price/.test(csv.split('\n')[0]) && /private_note/.test(csv.split('\n')[0]) && csv.includes('NOTE-SHOWN-SECRET'), 'Owner CSV export has lowest_price and private_note');
+};
+
+sections.lifecycle = async (browser) => {
+  log('# Cap, switching off and removing');
+  const o = state.owner;
+  await features({ on: true, max: 1 });
+  await o.goto(BASE + '/admin/team');
+  ok((await o.textContent('[data-team-count]')).includes('1 of 1'), 'Count shows the cap');
+  ok((await o.textContent('#add')).includes('allows 1'), 'At the cap, adding is closed with the reason');
+  const r = await post(o, '/admin/team', { name: 'Bob', email: 'bob@example.com', whatsapp: '0131111111' });
+  ok(r.status() === 400, 'Adding over the cap is refused by the server too');
+  // Switch Ali off: signed out, his link goes to the store.
+  await o.click('[data-member="ali-rahman"] summary');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-member="ali-rahman"] form[action$="/active"] button')]);
+  await state.ali.goto(BASE + '/admin/stock');
+  ok(state.ali.url().includes('/admin') && (await state.ali.isVisible('input[name=password]')), 'Switched off: Ali is signed out');
+  await state.buyer.goto(`${BASE}/p/${state.shownSlug}`);
+  ok(!(await state.buyer.isVisible('.rep-bar')) && !(await state.buyer.getAttribute('a[data-track=whatsapp]', 'href')).includes('60123456789'), 'Switched off: his buyers reach the store');
+  const login = await browser.newPage();
+  await login.goto(BASE + '/admin/login');
+  await login.fill('input[name=email]', ALI.email);
+  await login.fill('input[name=password]', ALI.password);
+  await Promise.all([login.waitForLoadState('networkidle'), login.click('form button[type=submit]')]);
+  ok((await login.textContent('.alert-err, .alert')).includes('switched off'), 'Switched off: login refused with the reason');
+  // Lower the cap below the active count: nobody is switched off, switching on is refused.
+  await o.goto(BASE + '/admin/team');
+  await o.click('[data-member="ali-rahman"] summary');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-member="ali-rahman"] form[action$="/active"] button')]);
+  ok((await o.textContent('[data-member="ali-rahman"] .chip')).includes('Active'), 'Switched back on');
+  await features({ on: true, max: null });
+  await post(o, '/admin/team', { name: 'Bob Tan', email: 'bob@example.com', whatsapp: '0131111111', perm_leads: 'own' });
+  await features({ on: true, max: 1 });
+  await o.goto(BASE + '/admin/team');
+  ok((await o.textContent('[data-team-count]')).includes('2 of 1'), 'Cap lowered below the team: both stay active');
+  await o.click('[data-member="bob-tan"] summary');
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-member="bob-tan"] form[action$="/active"] button')]);
+  await o.click('[data-member="bob-tan"] summary');
+  ok(await o.isDisabled('[data-member="bob-tan"] form[action$="/active"] button'), 'Over the cap, switching someone back on is not offered');
+  const on = await post(o, `/admin/team/${await o.getAttribute('[data-member="bob-tan"] form[action$="/active"]', 'action').then((x) => x.split('/')[3])}/active`, { active: '1' });
+  ok(on.status() === 409, 'Over the cap, switching on is refused by the server');
+  // Feature off: Team page gone, Ali signed out, buyers reach the store; nothing deleted.
+  await features({ on: true, max: null });
+  state.ali = await signIn(await browser.newContext(), ALI);
+  await features({ on: false, max: null });
+  await o.goto(BASE + '/admin/team');
+  ok(o.url().endsWith('/admin') && !(await o.isVisible('.side-nav a[href="/admin/team"]')), 'Feature off: no Team page');
+  await state.ali.goto(BASE + '/admin/stock');
+  ok(await state.ali.isVisible('input[name=password]'), 'Feature off: salespeople signed out');
+  await state.buyer.goto(BASE + '/s/ali-rahman');
+  ok(!(await state.buyer.isVisible('.rep-bar')), 'Feature off: personal links go to the store');
+  await features({ on: true, max: null });
+  await o.goto(BASE + '/admin/team');
+  ok(await o.isVisible('[data-member="ali-rahman"]') && await o.isVisible('[data-member="bob-tan"]'), 'Feature back on: the team is still there');
+  // Remove Bob: login gone, past leads keep the name.
+  await o.click('[data-member="bob-tan"] summary');
+  o.once('dialog', (d) => d.accept());
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('[data-member="bob-tan"] form[action$="/remove"] button')]);
+  ok(!(await o.isVisible('[data-member="bob-tan"]')), 'Removed from the list');
+  const st = await signed('GET', '/api/hub/status');
+  ok(st.json.team.members === 1, 'Hub status counts 1 member after removing');
+  await o.goto(BASE + '/admin/enquiries');
+  ok((await o.textContent('main')).includes('Ali Rahman'), 'Past leads keep the salesperson’s name');
+};
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);

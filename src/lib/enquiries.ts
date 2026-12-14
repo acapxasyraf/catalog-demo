@@ -36,6 +36,7 @@ export async function recordEnquiry(
   db: D1Database,
   req: { ip: string; ua: string },
   body: { product_id?: unknown; variant_id?: unknown; method?: unknown; lang?: unknown },
+  rep: { id: number; name: string } | null = null,
 ): Promise<'recorded' | 'ignored'> {
   const method = String(body.method ?? '') as ContactMethod;
   if (!CONTACT_METHODS.includes(method) || BOT.test(req.ua)) return 'ignored';
@@ -60,9 +61,9 @@ export async function recordEnquiry(
   if (recent && (recent.dup > 0 || recent.today >= MAX_PER_VISITOR_PER_DAY)) return 'ignored';
   await db.batch([
     db
-      .prepare('INSERT INTO enquiries (product_id, variant_id, method, visitor, lang) VALUES (?, ?, ?, ?, ?)')
-      .bind(productId, variantId, method, visitor, body.lang === 'ms' || body.lang === 'en' ? body.lang : ''),
-    logActivity(db, 'visitor', 'enquiry', `${method}${title ? ` · ${title}` : ''}`),
+      .prepare('INSERT INTO enquiries (product_id, variant_id, method, visitor, lang, team_member_id, team_member_name) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(productId, variantId, method, visitor, body.lang === 'ms' || body.lang === 'en' ? body.lang : '', rep?.id ?? null, rep?.name ?? ''),
+    logActivity(db, 'visitor', 'enquiry', `${method}${title ? ` · ${title}` : ''}${rep ? ` · ${rep.name}` : ''}`),
   ]);
   return 'recorded';
 }

@@ -32,7 +32,7 @@ import { normalizeAppearance } from '../lib/appearance';
 import { tourSteps } from '../lib/guide';
 import { isKind, kindOf, parseAttrs } from '../lib/kinds';
 import { GuidePage } from '../views/admin/guide';
-import { memberByUser, salesAllowed, teamOn, type Member } from '../lib/team';
+import { listMembers, memberByUser, salesAllowed, teamOn, type Member } from '../lib/team';
 import { team } from './team';
 import { SalesHome, StockPage, StockView } from '../views/admin/sales';
 
@@ -685,6 +685,9 @@ admin.post('/import/apply', async (c) => {
         }
       }
       const id = await upsertProduct(db, input, row.targetId);
+      const pf = row.privateFields;
+      if (pf.lowest_cents !== undefined) await db.prepare('UPDATE products SET lowest_cents = ? WHERE id = ?').bind(pf.lowest_cents, id).run();
+      if (pf.private_note !== undefined) await db.prepare('UPDATE products SET private_note = ? WHERE id = ?').bind(pf.private_note, id).run();
       await refreshListings(db, s, { ids: [id] });
       saved.push(id);
       budget.left -= 6;
@@ -1354,11 +1357,12 @@ admin.get('/enquiries', async (c) => {
   const url = new URL(c.req.url);
   const f = inboxFilters(c.req.query(), c.get('user').member);
   const page = clampInt(c.req.query('page'), 1, 10_000, 1);
-  const [result, product] = await Promise.all([
+  const [result, product, members] = await Promise.all([
     listInbox(c.env.DB, f, page),
     f.productId ? getProductById(c.env.DB, f.productId) : Promise.resolve(null),
+    c.get('settings').admin?.team ? listMembers(c.env.DB) : Promise.resolve([]),
   ]);
-  return c.html(<InboxPage s={c.get('settings')} url={url} filters={f} result={result} productTitle={product?.title} notice={notice(c)} />);
+  return c.html(<InboxPage s={c.get('settings')} url={url} filters={f} result={result} productTitle={product?.title} notice={notice(c)} members={members.map((m) => ({ id: m.id, name: m.name }))} />);
 });
 
 admin.get('/enquiries/export.csv', async (c) => {
@@ -1367,10 +1371,10 @@ admin.get('/enquiries/export.csv', async (c) => {
   const rows = await exportInbox(c.env.DB, inboxFilters(c.req.query()));
   const origin = new URL(c.req.url).origin;
   const csv = toCsv([
-    [t('Time (UTC)'), t('Method'), t('Title'), t('Option'), t('Link'), t('Visitor'), t('Language'), t('Status'), t('Note')],
+    [t('Time (UTC)'), t('Method'), t('Title'), t('Option'), t('Link'), t('Visitor'), t('Language'), t('Status'), t('Note'), t('Salesperson')],
     ...rows.map((r) => [
       r.created_at, r.method, r.title ?? '', [r.option1, r.option2].filter(Boolean).join(' / '), r.slug ? `${origin}/p/${r.slug}` : '',
-      r.visitor.slice(0, 4).toUpperCase(), r.lang, r.status === 'new' ? t('New') : t('Handled'), r.note,
+      r.visitor.slice(0, 4).toUpperCase(), r.lang, r.status === 'new' ? t('New') : t('Handled'), r.note, r.team_member_name,
     ]),
   ]);
   return c.body(csv, 200, {
