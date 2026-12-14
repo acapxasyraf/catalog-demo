@@ -111,7 +111,7 @@ async function makeImage(browser, svgUrl, size, file) {
     assert(!!tel, 'Call link present');
     assert(wa.startsWith('https://wa.me/60300004178?'), `Local number 03-0000 4178 becomes +60 3-0000 4178 for WhatsApp (${wa.split('?')[0]})`);
     assert(tel === 'tel:+60300004178', `Call link uses the international number (${tel})`);
-    assert(/RM\s[\d,]+\.\d\d/.test(decodeURIComponent(wa)), 'Message shows the price in ringgit');
+    assert(/RM\s[\d,]+(\.\d\d)?\b/.test(decodeURIComponent(wa)), 'Message shows the price in ringgit');
     await page.close();
   }
 
@@ -399,6 +399,190 @@ async function makeImage(browser, svgUrl, size, file) {
   assert((await pub.textContent('.topnav')).includes('All products'), 'Switching back restores "All products"');
   await pub.close();
 
+  // ---------- Bahasa Melayu ----------
+  log('\n# Bahasa Melayu');
+  {
+    const p = await desktop.newPage();
+    await p.goto(BASE + '/ms', { waitUntil: 'networkidle' });
+    assert((await p.getAttribute('html', 'lang')) === 'ms', 'Malay home page is marked lang="ms"');
+    assert((await p.textContent('.topnav')).includes('Semua produk'), 'Malay menu reads "Semua produk"');
+    const alt = await p.$$eval('link[rel=alternate][hreflang]', (els) => els.map((e) => `${e.hreflang} ${new URL(e.href).pathname}`));
+    assert(alt.includes('en /') && alt.includes('ms /ms') && alt.includes('x-default /'), `Pages list both languages for search engines (${alt.join(', ')})`);
+    assert((await p.getAttribute('link[rel=canonical]', 'href')).endsWith('/ms'), 'Malay page is its own canonical address');
+    assert((await p.textContent('.lang-switch')).trim() === 'EN', 'Malay pages offer an EN switch');
+    await shot(p, 'desktop', '01d-home-malay');
+    await p.goto(BASE + '/ms/products?q=vase', { waitUntil: 'networkidle' });
+    assert((await p.textContent('main')).includes('Hasil untuk'), 'Search results are in Malay ("Hasil untuk")');
+    const links = await p.$$eval('.grid a[href*="/p/"]', (els) => els.map((e) => e.getAttribute('href')));
+    assert(links.length > 0 && links.every((h) => h.startsWith('/ms/p/')), 'Product links stay in Malay (/ms/p/…)');
+    await shot(p, 'desktop', '03d-search-malay');
+    await p.goto(BASE + '/ms/p/crackle-tall-vase', { waitUntil: 'networkidle' });
+    assert((await p.textContent('#ask-h')) === 'Tanya tentang produk ini', 'Product page asks "Tanya tentang produk ini"');
+    const wa = decodeURIComponent(await p.getAttribute('.ask-buttons a[data-track="whatsapp"]', 'href'));
+    assert(wa.includes('/ms/p/crackle-tall-vase'), 'WhatsApp message links the Malay page');
+    await shot(p, 'desktop', '05h-product-malay');
+    await Promise.all([p.waitForNavigation(), p.click('.lang-switch')]);
+    assert(new URL(p.url()).pathname === '/p/crackle-tall-vase' && (await p.textContent('#ask-h')) === 'Ask about this product', 'EN switch opens the same page in English');
+    const m404 = await p.goto(BASE + '/ms/p/no-such-thing');
+    assert(m404.status() === 404 && (await p.textContent('main')).includes('tidak lagi disenaraikan'), 'Missing product page is in Malay too');
+    const mm = await mobile.newPage();
+    await mm.goto(BASE + '/ms/p/' + OPTIONS_SLUG, { waitUntil: 'networkidle' });
+    assert(await mm.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Malay product page fits the phone width');
+    await shot(mm, 'mobile', '05h-product-malay', { full: false });
+    await mm.close();
+
+    // Main language Malay, admin in Malay, then the switch turned off.
+    await a.goto(BASE + '/admin/settings', { waitUntil: 'networkidle' });
+    await a.selectOption('select[name=language]', 'ms');
+    await a.selectOption('select[name=adminLanguage]', 'ms');
+    await a.click('#language details summary');
+    await a.fill('input[name=sec_tagline]', 'Handmade homeware from small workshops (English)');
+    await a.fill('textarea[name=sec_messageTemplate]', 'Hello {store}, is {product} still available? {link}');
+    await Promise.all([a.waitForNavigation(), a.click('.form-settings button[type=submit]')]);
+    assert((await a.textContent('.alert-ok')).includes('Tetapan disimpan'), 'Admin switches to Malay right after saving');
+    assert((await a.textContent('.side-nav')).includes('Pertanyaan') && (await a.textContent('.admin-head h1')) === 'Tetapan kedai', 'Admin menu and titles are in Malay');
+    await shot(a, 'desktop', '17d-admin-settings-malay');
+    await a.goto(BASE + '/admin', { waitUntil: 'networkidle' });
+    await shot(a, 'desktop', '12c-admin-dashboard-malay');
+    await p.goto(BASE + '/', { waitUntil: 'networkidle' });
+    assert((await p.getAttribute('html', 'lang')) === 'ms' && (await p.textContent('.topnav')).includes('Semua produk'), 'With Malay as main language, / is Malay');
+    await p.goto(BASE + '/en', { waitUntil: 'networkidle' });
+    assert((await p.textContent('.topnav')).includes('All products') && (await p.textContent('body')).includes('(English)'), 'English lives at /en and uses the English tagline');
+    await p.goto(BASE + '/en/p/crackle-tall-vase', { waitUntil: 'networkidle' });
+    const waEn = decodeURIComponent(await p.getAttribute('.ask-buttons a[data-track="whatsapp"]', 'href'));
+    assert(waEn.includes('is Crackle tall vase still available?') && waEn.includes('/en/p/crackle-tall-vase'), 'Second-language pages use the second-language message');
+    await p.goto(BASE + '/ms/products');
+    assert(new URL(p.url()).pathname === '/products', '/ms/… redirects to the plain address when Malay is the main language');
+    await a.goto(BASE + '/admin/settings', { waitUntil: 'networkidle' });
+    await a.selectOption('select[name=language]', 'en');
+    await a.uncheck('input[name=languageSwitch]');
+    await Promise.all([a.waitForNavigation(), a.click('.form-settings button[type=submit]')]);
+    await p.goto(BASE + '/ms/products');
+    assert(new URL(p.url()).pathname === '/products' && !(await p.$('.lang-switch')), 'With the switch off, /ms/… redirects and no switch shows');
+    await a.goto(BASE + '/admin/settings', { waitUntil: 'networkidle' });
+    await a.check('input[name=languageSwitch]');
+    await a.selectOption('select[name=adminLanguage]', 'en');
+    await a.fill('input[name=sec_tagline]', '');
+    await a.fill('textarea[name=sec_messageTemplate]', '');
+    await Promise.all([a.waitForNavigation(), a.click('.form-settings button[type=submit]')]);
+    assert((await a.textContent('.admin-head h1')) === 'Store settings', 'Admin back in English');
+    await p.close();
+  }
+
+  // ---------- Enquiry inbox ----------
+  log('\n# Enquiry inbox');
+  {
+    await a.goto(BASE + '/admin/enquiries?status=new', { waitUntil: 'networkidle' });
+    const before = await a.locator('.inbox-row').count();
+    assert(before >= 2, `Inbox lists the new taps (${before})`);
+    assert(/\d/.test(await a.textContent('.side-nav .nav-count')), 'Menu shows how many are new');
+    await shot(a, 'desktop', '22-admin-inbox');
+    const first = a.locator('.inbox-row').first();
+    await first.locator('input[name=note]').fill('Aisyah, asked about delivery to Penang');
+    await Promise.all([a.waitForNavigation(), first.locator('.inbox-note button').click()]);
+    assert((await a.inputValue('.inbox-row >> nth=0 >> input[name=note]')) === 'Aisyah, asked about delivery to Penang', 'A note can be saved on an enquiry');
+    await Promise.all([a.waitForNavigation(), a.locator('.inbox-row').first().locator('.inbox-status button').click()]);
+    assert((await a.locator('.inbox-row').count()) === before - 1, 'Marking one handled removes it from the New list');
+    const csv = await (await a.request.get(BASE + '/admin/enquiries/export.csv?days=0')).text();
+    assert(csv.replace(/^\uFEFF/, '').startsWith('Time (UTC),Method,Title') && csv.includes('Aisyah, asked about delivery to Penang'), 'Inbox exports to CSV with notes');
+    await Promise.all([a.waitForNavigation(), a.click('.inbox-bar button')]);
+    assert((await a.locator('.inbox-row').count()) === 0 && (await a.textContent('.alert-ok')).includes('handled'), 'Mark all as handled empties the New list');
+    await a.goto(BASE + '/admin/enquiries?days=0', { waitUntil: 'networkidle' });
+    await shot(a, 'desktop', '22b-admin-inbox-all');
+  }
+
+  // ---------- Duplicate a listing ----------
+  log('\n# Duplicate');
+  let copyId;
+  {
+    await a.goto(BASE + `/admin/products/${newId}`, { waitUntil: 'networkidle' });
+    const photosBefore = await a.locator('.img-manage li').count();
+    await Promise.all([a.waitForNavigation(), a.click('form[action$="/duplicate"] button')]);
+    copyId = a.url().match(/products\/(\d+)/)[1];
+    assert(copyId !== newId && (await a.inputValue('input[name=title]')) === 'Harbour rattan pendant lamp (copy)', 'Duplicate opens a copy named "(copy)"');
+    assert(!(await a.isChecked('input[name=published]')), 'The copy starts hidden');
+    assert((await a.locator('.img-manage li').count()) === photosBefore && (await a.locator('[data-variant-body] tr').count()) === 2, 'The copy has the same photos and options');
+    await shot(a, 'desktop', '14b-admin-duplicated', { full: false });
+    // Deleting the copy must not delete the original's photo files.
+    const src = await a.getAttribute('.img-manage img', 'src');
+    a.once('dialog', (d) => d.accept());
+    await Promise.all([a.waitForNavigation(), a.click('.danger-zone button')]);
+    assert((await a.request.get(BASE + src)).ok(), "Deleting the copy keeps the original's photos");
+  }
+
+  // ---------- Photo watermark ----------
+  log('\n# Watermark');
+  {
+    const plain = path.join(tmp, 'plain.png');
+    const pp = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await pp.setContent('<div style="width:1200px;height:900px;background:#335577"></div>');
+    await pp.screenshot({ path: plain });
+    await pp.close();
+    await a.goto(BASE + '/admin/settings#photos', { waitUntil: 'networkidle' });
+    await a.check('input[name=wm_enabled]');
+    await a.fill('input[name=wm_text]', 'Teak & Tide');
+    await Promise.all([a.waitForNavigation(), a.click('.form-settings button[type=submit]')]);
+    await a.goto(BASE + `/admin/products/${newId}`, { waitUntil: 'networkidle' });
+    assert((await a.textContent('.dropzone')).includes('watermark'), 'Product form says new photos get the watermark');
+    await a.setInputFiles('input[name=images]', plain);
+    await a.waitForFunction(() => !document.querySelector('.form-product button[type=submit]').disabled);
+    await Promise.all([a.waitForNavigation(), a.click('.form-product button[type=submit]')]);
+    const srcs = await a.$$eval('.img-manage img', (els) => els.map((e) => e.getAttribute('src')));
+    const stamped = await a.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const corner = ctx.getImageData(c.width * 0.6, c.height * 0.85, c.width * 0.38, c.height * 0.13).data;
+      const centre = ctx.getImageData(c.width * 0.2, c.height * 0.2, 100, 100).data;
+      const light = (d) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) n++; return n; };
+      return { corner: light(corner), centre: light(centre) };
+    }, srcs[srcs.length - 1]);
+    assert(stamped.corner > 200 && stamped.centre === 0, `Uploaded photo carries the name in the bottom-right corner (${stamped.corner} light pixels there, ${stamped.centre} elsewhere)`);
+    await a.goto(BASE + '/admin/settings#photos', { waitUntil: 'networkidle' });
+    await a.uncheck('input[name=wm_enabled]');
+    await Promise.all([a.waitForNavigation(), a.click('.form-settings button[type=submit]')]);
+  }
+
+  // ---------- Free-tier usage guard ----------
+  log('\n# Usage guard');
+  {
+    const { execFileSync } = require('child_process');
+    const d1 = (sql) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', sql], { cwd: path.join(__dirname, '..'), stdio: 'pipe' });
+    await a.goto(BASE + '/admin/usage', { waitUntil: 'networkidle' });
+    await Promise.all([a.waitForNavigation(), a.click('form[action="/admin/usage/check"] button')]);
+    const meters = await a.locator('.meter').count();
+    assert(meters >= 2 && (await a.textContent('.meters')).includes('10 GB'), `Usage page shows the free limits (${meters} meters)`);
+    await shot(a, 'desktop', '23-admin-usage');
+    // Pretend the account is nearly out of free photo storage.
+    const snap = { checkedAt: new Date().toISOString(), store: { r2Bytes: 9.7e9, r2Objects: 40000, d1Bytes: 2e6 }, account: null };
+    d1(`INSERT INTO settings (key, value) VALUES ('usage', '${JSON.stringify(snap)}') ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+    await a.goto(BASE + '/admin', { waitUntil: 'networkidle' });
+    assert((await a.textContent('.alert-err')).includes('97 %'), 'Every admin page warns at 97 % of the free photo storage');
+    await shot(a, 'desktop', '23b-admin-usage-warning', { full: false });
+    await a.goto(BASE + `/admin/products/${newId}`, { waitUntil: 'networkidle' });
+    assert(!(await a.$('input[name=images]')) && (await a.textContent('.form-product')).includes('paused'), 'Photo uploads pause near the limit');
+    const blocked = await a.request.post(BASE + `/admin/products/${newId}`, {
+      headers: { Origin: BASE },
+      multipart: { title: 'Harbour rattan pendant lamp', price: '729.00', images: { name: 'x.png', mimeType: 'image/png', buffer: fs.readFileSync(photo) } },
+    });
+    assert(blocked.status() === 400 && (await blocked.text()).includes('paused'), 'The server refuses uploads too, not just the form');
+    await a.goto(BASE + '/admin/usage', { waitUntil: 'networkidle' });
+    await a.uncheck('input[name=usageGuard]');
+    await Promise.all([a.waitForNavigation(), a.click('form[action="/admin/usage"] button')]);
+    await a.goto(BASE + `/admin/products/${newId}`, { waitUntil: 'networkidle' });
+    assert(!!(await a.$('input[name=images]')), 'With the guard off, uploads are allowed (warning stays)');
+    d1("DELETE FROM settings WHERE key = 'usage'");
+    await a.goto(BASE + '/admin/usage', { waitUntil: 'networkidle' });
+    await a.check('input[name=usageGuard]');
+    await Promise.all([a.waitForNavigation(), a.click('form[action="/admin/usage"] button')]);
+    const media = await a.request.get(BASE + (await (async () => { await a.goto(BASE + `/admin/products/${newId}`); return a.getAttribute('.img-manage img', 'src'); })()));
+    assert(media.ok() && media.headers()['cache-control'].includes('immutable'), 'Photos are served with a long cache lifetime');
+  }
+
   // ---------- Admin (mobile) ----------
   log('\n# Admin (mobile)');
   const m = await mobile.newPage();
@@ -421,6 +605,8 @@ async function makeImage(browser, svgUrl, size, file) {
     ['19-admin-import', '/admin/import'],
     ['17-admin-settings', '/admin/settings'],
     ['18-admin-account', '/admin/account'],
+    ['22-admin-inbox', '/admin/enquiries?days=0'],
+    ['23-admin-usage', '/admin/usage'],
   ]) {
     await m.goto(BASE + url, { waitUntil: 'networkidle' });
     await shot(m, 'mobile', name);

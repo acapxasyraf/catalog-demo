@@ -2,6 +2,9 @@
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  // Translations for this page's language (an empty object for English pages).
+  const I18N = (() => { try { return JSON.parse(document.getElementById('i18n')?.textContent || '{}'); } catch { return {}; } })();
+  const t = (s, v) => (I18N[s] ?? s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? v[k] : m));
 
   // ----- Service worker -----
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -30,7 +33,7 @@
   window.addEventListener('appinstalled', () => {
     deferred = null;
     $$('[data-install]').forEach((b) => (b.hidden = true));
-    toast('Installed. You can open it from your home screen.');
+    toast(t('Installed. You can open it from your home screen.'));
   });
   document.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-install]');
@@ -133,6 +136,7 @@
         product_id: article ? Number(article.dataset.productId) : null,
         variant_id: article && article.dataset.variantId ? Number(article.dataset.variantId) : null,
         method: a.dataset.track,
+        lang: document.documentElement.lang,
       });
       try {
         if (!navigator.sendBeacon || !navigator.sendBeacon('/api/enquiry', new Blob([payload], { type: 'text/plain' }))) {
@@ -150,9 +154,9 @@
         } else {
           try {
             await navigator.clipboard.writeText(data.url);
-            toast('Link copied');
+            toast(t('Link copied'));
           } catch {
-            prompt('Copy this link', data.url);
+            prompt(t('Copy this link'), data.url);
           }
         }
       }),

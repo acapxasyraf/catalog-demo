@@ -1,3 +1,4 @@
+import { msg } from './i18n';
 import type { Category, ProductImage, ProductRow, Variant } from './types';
 
 const BASE_SELECT = `
@@ -31,19 +32,19 @@ export type ListOptions = {
 };
 
 export const SORTS: Record<string, string> = {
-  relevance: 'Best match',
-  newest: 'Newest',
-  price_asc: 'Price: low to high',
-  price_desc: 'Price: high to low',
-  name: 'Name A–Z',
+  relevance: msg('Best match'),
+  newest: msg('Newest'),
+  price_asc: msg('Price: low to high'),
+  price_desc: msg('Price: high to low'),
+  name: msg('Name A–Z'),
 };
 
 export const ADMIN_SORTS: Record<string, string> = {
-  newest: 'Newest',
-  updated: 'Recently updated',
-  enquiries: 'Most enquiries (30 days)',
-  name: 'Name A–Z',
-  price_asc: 'Price: low to high',
+  newest: msg('Newest'),
+  updated: msg('Recently updated'),
+  enquiries: msg('Most enquiries (30 days)'),
+  name: msg('Name A–Z'),
+  price_asc: msg('Price: low to high'),
 };
 
 const ENQUIRY_COUNT = `(SELECT COUNT(*) FROM enquiries e WHERE e.product_id = p.id AND e.created_at >= datetime('now', '-30 days'))`;

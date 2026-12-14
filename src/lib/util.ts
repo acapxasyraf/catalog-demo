@@ -1,5 +1,6 @@
 import type { ContactMethod, ProductRow, Settings } from './types';
 import { DEFAULT_WORDING } from './wording';
+import { msg, storeText, tr } from './i18n';
 
 export function slugify(s: string): string {
   return s
@@ -11,8 +12,10 @@ export function slugify(s: string): string {
     .slice(0, 80) || 'item';
 }
 
-export function formatPrice(cents: number | null | undefined, s: Pick<Settings, 'currency' | 'locale'>): string {
-  if (cents === null || cents === undefined) return 'Price on request';
+type PriceSettings = Pick<Settings, 'currency' | 'locale'> & Partial<Pick<Settings, 'ui' | 'language'>>;
+
+export function formatPrice(cents: number | null | undefined, s: PriceSettings): string {
+  if (cents === null || cents === undefined) return tr(s)('Price on request');
   try {
     // Whole amounts drop the decimals (RM 235,000, not RM 235,000.00); others keep them (RM 48.90).
     const whole = cents % 100 === 0;
@@ -92,37 +95,39 @@ export function currencySymbol(s: Pick<Settings, 'currency' | 'locale'>): string
  * WhatsApp, SMS and email messages carry the product link.
  */
 export function contactLinks(s: Settings, product?: { title: string; price: string; url: string }): ContactLink[] {
+  const t = tr(s);
+  // The default template is in the dictionary, so it follows the page language; a seller's own wording is kept as written.
   const message = product
-    ? fillTemplate(s.messageTemplate || "I'm interested in {product}. {link}", {
+    ? fillTemplate(storeText({ ...s, messageTemplate: s.messageTemplate || msg("I'm interested in {product}. {link}") }, 'messageTemplate'), {
         store: s.storeName,
         product: product.title,
         price: product.price,
         link: product.url,
       })
-    : `Hi ${s.storeName}, I have a question.`;
+    : t('Hi {store}, I have a question.', { store: s.storeName });
   const out: ContactLink[] = [];
   const m = s.contactMethods;
   if (m.whatsapp && s.whatsapp) {
     out.push({
       method: 'whatsapp',
       label: 'WhatsApp',
-      hint: 'Opens a chat with a link to this page',
+      hint: product ? t('Opens a chat with a link to this page') : t('Opens a chat'),
       href: `https://wa.me/${intlNumber(s.whatsapp, s.countryCode)}?text=${encodeURIComponent(message)}`,
     });
   }
   if (m.call && s.phone) {
-    out.push({ method: 'call', label: 'Call', hint: s.phone, href: `tel:+${intlNumber(s.phone, s.countryCode)}` });
+    out.push({ method: 'call', label: t('Call'), hint: s.phone, href: `tel:+${intlNumber(s.phone, s.countryCode)}` });
   }
   if (m.sms && s.phone) {
-    out.push({ method: 'sms', label: 'SMS', hint: 'Text message with a link to this page', href: `sms:+${intlNumber(s.phone, s.countryCode)}?&body=${encodeURIComponent(message)}` });
+    out.push({ method: 'sms', label: 'SMS', hint: product ? t('Text message with a link to this page') : t('Text message'), href: `sms:+${intlNumber(s.phone, s.countryCode)}?&body=${encodeURIComponent(message)}` });
   }
   if (m.email && s.email) {
-    const subject = product ? `Enquiry: ${product.title}` : `Enquiry for ${s.storeName}`;
-    const body = product ? `${message}\n\n` : `${message}\n\n`;
+    const subject = product ? t('Enquiry: {product}', { product: product.title }) : t('Enquiry for {store}', { store: s.storeName });
+    const body = `${message}\n\n`;
     out.push({
       method: 'email',
-      label: 'Email',
-      hint: 'Email with a link to this page',
+      label: t('Email'),
+      hint: product ? t('Email with a link to this page') : s.email,
       href: `mailto:${s.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
     });
   }
@@ -163,9 +168,9 @@ export function shareImage(origin: string, s: Pick<Settings, 'icon512Key'>, key?
 }
 
 /** "$45.00", or "From $45.00" when options have different prices. */
-export function formatPriceRange(p: { price_min_cents: number | null; price_max_cents: number | null; price_cents: number | null }, s: Pick<Settings, 'currency' | 'locale'>) {
+export function formatPriceRange(p: { price_min_cents: number | null; price_max_cents: number | null; price_cents: number | null }, s: PriceSettings) {
   const min = p.price_min_cents ?? p.price_cents;
   const max = p.price_max_cents ?? min;
-  if (min !== null && max !== null && max > min) return `From ${formatPrice(min, s)}`;
+  if (min !== null && max !== null && max > min) return tr(s)('From {price}', { price: formatPrice(min, s) });
   return formatPrice(min, s);
 }

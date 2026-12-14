@@ -1,4 +1,6 @@
-import { DEFAULT_WORDING, type Availability } from './wording';
+import { msg, type Lang, type Ui } from './i18n';
+import type { UsageSnapshot } from './usage';
+import { DEFAULT_WORDING, DEFAULT_WORDING_MS, type Availability } from './wording';
 
 export type Env = {
   DB: D1Database;
@@ -9,6 +11,9 @@ export type Env = {
   SETUP_TOKEN?: string;
   /** The store's own domain (set by scripts/deploy.mjs from CUSTOM_DOMAIN). workers.dev requests redirect here. */
   PUBLIC_HOST?: string;
+  /** Optional, for account-wide free-tier usage: the Cloudflare account id and a token with Account Analytics: Read. */
+  CF_ACCOUNT_ID?: string;
+  CF_ANALYTICS_TOKEN?: string;
 };
 
 export type ContactMethod = 'whatsapp' | 'call' | 'sms' | 'email';
@@ -44,11 +49,31 @@ export type Settings = {
   itemPlural: string;
   /** Labels for each availability state ("Ready stock", "Sold"…). */
   availabilityLabels: Record<Availability, string>;
+  /** The same in Malay ("kereta", "Telah dijual"…). */
+  itemSingularMs: string;
+  itemPluralMs: string;
+  availabilityLabelsMs: Record<Availability, string>;
+  /** Main language of the store: its pages have no language prefix. */
+  language: Lang;
+  /** Offer the other language too, at /ms/… or /en/…, with a switch in the header. */
+  languageSwitch: boolean;
+  /** Language of the admin area. */
+  adminLanguage: Lang;
+  /** Store texts in the second language; empty ones fall back to the main language. */
+  secondary: { tagline: string; heroTitle: string; heroText: string; about: string; messageTemplate: string };
+  /** Stamp new photo uploads with the logo or store name. */
+  watermark: { enabled: boolean; mode: 'logo' | 'text'; position: 'br' | 'bl' | 'tr' | 'tl' | 'c'; text: string };
+  /** Refuse new uploads when Cloudflare's free allowance is nearly used up. */
+  usageGuard: boolean;
+  /** Per-request language context. Never saved. */
+  ui?: Ui;
+  /** Admin pages only: latest free-tier check and new-enquiry count. Never saved. */
+  admin?: { usage: UsageSnapshot | null; unread: number };
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   storeName: 'Your Store',
-  tagline: 'Products you can ask us about directly',
+  tagline: msg('Products you can ask us about directly'),
   heroTitle: '',
   heroText: '',
   about: '',
@@ -62,7 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   whatsapp: '',
   email: '',
   contactMethods: { whatsapp: true, call: true, sms: false, email: true },
-  messageTemplate: "Hi {store}, I'm interested in {product} ({price}). {link}",
+  messageTemplate: msg("Hi {store}, I'm interested in {product} ({price}). {link}"),
   socials: { instagram: '', facebook: '', tiktok: '', website: '' },
   themeColor: '#2E6A57',
   currency: 'MYR',
@@ -74,6 +99,15 @@ export const DEFAULT_SETTINGS: Settings = {
   itemSingular: DEFAULT_WORDING.itemSingular,
   itemPlural: DEFAULT_WORDING.itemPlural,
   availabilityLabels: { ...DEFAULT_WORDING.availabilityLabels },
+  itemSingularMs: DEFAULT_WORDING_MS.itemSingular,
+  itemPluralMs: DEFAULT_WORDING_MS.itemPlural,
+  availabilityLabelsMs: { ...DEFAULT_WORDING_MS.availabilityLabels },
+  language: 'en',
+  languageSwitch: true,
+  adminLanguage: 'en',
+  secondary: { tagline: '', heroTitle: '', heroText: '', about: '', messageTemplate: '' },
+  watermark: { enabled: false, mode: 'text', position: 'br', text: '' },
+  usageGuard: true,
 };
 
 export type Category = { id: number; name: string; slug: string; sort: number; count?: number };

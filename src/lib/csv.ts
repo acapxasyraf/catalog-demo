@@ -1,3 +1,4 @@
+import { msg, type T } from './i18n';
 import type { ProductInput, VariantInput } from './save';
 import { parseSpecLines } from './save';
 import type { Category, ProductImage, ProductRow, Variant } from './types';
@@ -48,16 +49,16 @@ export const COLUMNS = [
 ] as const;
 
 export const COLUMN_HELP: [string, string][] = [
-  ['id', 'Leave empty for new products. Rows with an id or an existing slug update that product.'],
-  ['title', 'Required for new products.'],
-  ['category', 'Category name. New names create a category.'],
-  ['price, compare_price', 'Numbers like 45 or 45.50. Leave price empty for “Price on request”.'],
-  ['availability', 'in_stock, low_stock, out_of_stock or preorder (or the labels shown in the admin).'],
-  ['featured, published', 'yes or no.'],
-  ['specs', 'Label: value pairs separated by |, e.g. Material: Stoneware | Size: 18 cm'],
-  ['images', 'Photo addresses separated by |. Web addresses are downloaded into your store.'],
-  ['option1_name, option2_name', 'Option names such as Size and Colour. Leave empty if the product has no options.'],
-  ['variants', 'One entry per option, separated by |. Each entry: values; price; availability; SKU. Example: Small / Blue; 45.00; in_stock; VAS-S-B | Large / Blue; 65.00; low_stock; VAS-L-B'],
+  ['id', msg('Leave empty for new rows. Rows with an id or an existing slug update that listing.')],
+  ['title', msg('Required for new rows.')],
+  ['category', msg('Category name. New names create a category.')],
+  ['price, compare_price', msg('Numbers like 45 or 45.50. Leave price empty for “Price on request”.')],
+  ['availability', msg('in_stock, low_stock, out_of_stock or preorder (or the labels shown in the admin).')],
+  ['featured, published', msg('yes or no.')],
+  ['specs', msg('Label: value pairs separated by |, e.g. Material: Stoneware | Size: 18 cm')],
+  ['images', msg('Photo addresses separated by |. Web addresses are downloaded into your store.')],
+  ['option1_name, option2_name', msg('Option names such as Size and Colour. Leave empty when there are no options.')],
+  ['variants', msg('One entry per option, separated by |. Each entry: values; price; availability; SKU. Example: Small / Blue; 45.00; in_stock; VAS-S-B | Large / Blue; 65.00; low_stock; VAS-L-B')],
 ];
 
 const fmtMoney = (c: number | null) => (c === null ? '' : (c / 100).toFixed(2));
@@ -105,11 +106,11 @@ type Existing = Map<string, ProductRow>; // by id and by slug
  * Validates the sheet and works out what each row will do. Writes nothing.
  * Columns missing from the header keep the product's current values.
  */
-export function planImport(rows: string[][], existingById: Existing, existingBySlug: Existing, categories: Category[]): { header: string[]; plan: PlannedRow[]; fatal: string | null } {
-  if (!rows.length) return { header: [], plan: [], fatal: 'The file is empty.' };
+export function planImport(rows: string[][], existingById: Existing, existingBySlug: Existing, categories: Category[], t: T): { header: string[]; plan: PlannedRow[]; fatal: string | null } {
+  if (!rows.length) return { header: [], plan: [], fatal: t('The file is empty.') };
   const header = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
   if (!header.includes('title') && !header.includes('id') && !header.includes('slug')) {
-    return { header, plan: [], fatal: 'The first row must be column names, including at least “title”. Download the template to see the format.' };
+    return { header, plan: [], fatal: t('The first row must be column names, including at least “title”. Download the template to see the format.') };
   }
   const has = (c: string) => header.includes(c);
   const catByName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));
@@ -119,7 +120,7 @@ export function planImport(rows: string[][], existingById: Existing, existingByS
     const errors: string[] = [];
     const idText = get('id');
     const existing = (idText && existingById.get(idText)) || (get('slug') && existingBySlug.get(get('slug').toLowerCase())) || null;
-    if (idText && !existingById.get(idText)) errors.push(`No product with id ${idText}.`);
+    if (idText && !existingById.get(idText)) errors.push(t('Nothing with id {id}.', { id: idText }));
     const base: ProductInput = existing
       ? {
           title: existing.title, slug: existing.slug, summary: existing.summary, description: existing.description,
@@ -139,13 +140,13 @@ export function planImport(rows: string[][], existingById: Existing, existingByS
     if (has('sku')) input.sku = get('sku');
     if (has('price')) {
       input.price_cents = parseMoney(get('price'));
-      if (get('price') && input.price_cents === null) errors.push(`Price “${get('price')}” is not a number.`);
+      if (get('price') && input.price_cents === null) errors.push(t('Price “{price}” is not a number.', { price: get('price') }));
     }
     if (has('compare_price')) input.compare_cents = parseMoney(get('compare_price'));
     if (has('availability') && get('availability')) {
       const a = availability(get('availability'));
       if (a) input.availability = a;
-      else errors.push(`Availability “${get('availability')}” is not one of in_stock, low_stock, out_of_stock, preorder.`);
+      else errors.push(t('Availability “{value}” is not one of in_stock, low_stock, out_of_stock, preorder.', { value: get('availability') }));
     }
     if (has('featured')) input.featured = yes(get('featured'));
     if (has('published')) input.published = get('published') === '' ? true : yes(get('published'));
@@ -170,19 +171,19 @@ export function planImport(rows: string[][], existingById: Existing, existingByS
         const [values = '', price = '', avail = '', sku = ''] = entry.split(';').map((s) => s.trim());
         const [o1 = '', o2 = ''] = values.split('/').map((s) => s.trim());
         const a = avail ? availability(avail) : 'in_stock';
-        if (!a) errors.push(`Variant “${values}”: availability “${avail}” is not recognised.`);
-        if (price && parseMoney(price) === null) errors.push(`Variant “${values}”: price “${price}” is not a number.`);
+        if (!a) errors.push(t('Option “{values}”: availability “{value}” is not recognised.', { values, value: avail }));
+        if (price && parseMoney(price) === null) errors.push(t('Option “{values}”: price “{price}” is not a number.', { values, price }));
         vs.push({ option1: o1, option2: o2, price_cents: parseMoney(price), compare_cents: null, sku, availability: a ?? 'in_stock' });
       }
-      if (vs.length && !input.option1_name) errors.push('Variants are listed but option1_name is empty.');
+      if (vs.length && !input.option1_name) errors.push(t('Options are listed but option1_name is empty.'));
       input.variants = vs;
     }
-    if (!input.title) errors.push('Title is empty.');
+    if (!input.title) errors.push(t('Title is empty.'));
     plan.push({
       line: idx + 2,
       action: errors.length ? 'error' : existing ? 'update' : 'create',
       targetId: existing?.id ?? null,
-      title: input.title || get('slug') || '(no title)',
+      title: input.title || get('slug') || '',
       errors,
       input: errors.length ? null : input,
       categoryName,

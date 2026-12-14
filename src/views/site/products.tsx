@@ -1,6 +1,7 @@
 import type { Category, ProductRow, Settings } from '../../lib/types';
 import { SORTS } from '../../lib/products';
 import { currencySymbol } from '../../lib/util';
+import { href, tr } from '../../lib/i18n';
 import { availabilityLabel, words } from '../../lib/wording';
 import { IconSearch } from '../icons';
 import { Pagination, ProductGrid } from './components';
@@ -21,8 +22,10 @@ type Props = {
 
 export function ProductsPage({ s, url, q, correctedFrom, category, categories, counts, filters, result, focus }: Props) {
   const w = words(s);
+  const t = tr(s);
+  const h = (path: string) => href(s, path);
   const soldLabel = availabilityLabel(s, 'out_of_stock').toLowerCase();
-  const heading = q ? `Results for “${q}”` : category ? category.name : `All ${w.many}`;
+  const heading = q ? t('Results for “{q}”', { q }) : category ? category.name : t('All {many}', w);
   const from = (result.page - 1) * result.pageSize + 1;
   const to = Math.min(result.total, result.page * result.pageSize);
   const filtering = !!(filters.min || filters.max || filters.inStock);
@@ -39,7 +42,7 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
     };
     for (const [k, v] of Object.entries(base)) if (v) u.set(k, v);
     const qs = u.toString();
-    return `/products${qs ? `?${qs}` : ''}`;
+    return h('/products') + (qs ? `?${qs}` : '');
   };
   const sorts = Object.entries(SORTS).filter(([k]) => k !== 'relevance' || q);
   // Canonical: the category and page, never the search or filters.
@@ -54,55 +57,55 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
           <h1>{heading}</h1>
           <p class="muted" aria-live="polite">
             {result.total === 0
-              ? `No ${w.many} match`
+              ? t('No {many} match', w)
               : result.total <= result.pageSize
                 ? w.count(result.total)
-                : `Showing ${from}–${to} of ${w.count(result.total)}`}
+                : t('Showing {from}–{to} of {count}', { from, to, count: w.count(result.total) })}
           </p>
         </header>
         {correctedFrom && (
           <p class="corrected">
-            No results for “{correctedFrom}”, so these are results for “{q}”.{' '}
-            <a class="link" href={params({ q: correctedFrom })}>Search for “{correctedFrom}” only</a>
+            {t('No results for “{wrong}”, so these are results for “{q}”.', { wrong: correctedFrom, q })}{' '}
+            <a class="link" href={params({ q: correctedFrom })}>{t('Search for “{wrong}” only', { wrong: correctedFrom })}</a>
           </p>
         )}
 
-        <form class="filterbar" action="/products" role="search" data-autosubmit>
+        <form class="filterbar" action={h('/products')} role="search" data-autosubmit>
           <label class="field-search">
             <IconSearch size={20} />
-            <input type="search" name="q" value={q} placeholder="Search by name, code or keyword…" aria-label={`Search ${w.many}`} autocomplete="off" autofocus={focus} />
+            <input type="search" name="q" value={q} placeholder={t('Search by name, code or keyword…')} aria-label={t('Search {many}', w)} autocomplete="off" autofocus={focus} />
           </label>
           {category && <input type="hidden" name="category" value={category.slug} />}
           <label class="field-sort">
-            <span class="sr-only">Sort by</span>
-            <select name="sort" aria-label="Sort by">
+            <span class="sr-only">{t('Sort by')}</span>
+            <select name="sort" aria-label={t('Sort by')}>
               {sorts.map(([k, label]) => (
-                <option value={k} selected={k === result.sort}>{label}</option>
+                <option value={k} selected={k === result.sort}>{t(label)}</option>
               ))}
             </select>
           </label>
           <details class="filters" open={filtering}>
             <summary>
-              Filters{filtering ? <span class="filters-n"> ({[filters.min || filters.max ? 1 : 0, filters.inStock ? 1 : 0].reduce((a, b) => a + b)})</span> : ''}
+              {t('Filters')}{filtering ? <span class="filters-n"> ({[filters.min || filters.max ? 1 : 0, filters.inStock ? 1 : 0].reduce((a, b) => a + b)})</span> : ''}
             </summary>
             <div class="filters-body">
               <fieldset class="price-range">
-                <legend>Price ({currencySymbol(s)})</legend>
-                <label><span class="sr-only">Minimum price</span><input type="number" name="min" min="0" step="any" inputmode="decimal" placeholder="Min" value={filters.min} /></label>
-                <span aria-hidden="true">to</span>
-                <label><span class="sr-only">Maximum price</span><input type="number" name="max" min="0" step="any" inputmode="decimal" placeholder="Max" value={filters.max} /></label>
+                <legend>{t('Price ({symbol})', { symbol: currencySymbol(s) })}</legend>
+                <label><span class="sr-only">{t('Minimum price')}</span><input type="number" name="min" min="0" step="any" inputmode="decimal" placeholder={t('Min')} value={filters.min} /></label>
+                <span aria-hidden="true">{t('to')}</span>
+                <label><span class="sr-only">{t('Maximum price')}</span><input type="number" name="max" min="0" step="any" inputmode="decimal" placeholder={t('Max')} value={filters.max} /></label>
               </fieldset>
-              <label class="check-line"><input type="checkbox" name="stock" value="1" checked={filters.inStock} /> Hide {soldLabel} {w.many}</label>
+              <label class="check-line"><input type="checkbox" name="stock" value="1" checked={filters.inStock} /> {t('Hide {sold} {many}', { sold: soldLabel, many: w.many })}</label>
               <div class="filters-actions">
-                <button class="btn btn-brand" type="submit">Show results</button>
-                {filtering && <a class="btn btn-ghost" href={params({ min: null, max: null, stock: null, page: null })}>Clear filters</a>}
+                <button class="btn btn-brand" type="submit">{t('Show results')}</button>
+                {filtering && <a class="btn btn-ghost" href={params({ min: null, max: null, stock: null, page: null })}>{t('Clear filters')}</a>}
               </div>
             </div>
           </details>
         </form>
 
-        <ul class="chips chips-scroll" aria-label="Filter by category">
-          <li><a class="chip" href={params({ category: null })} aria-current={!category ? 'true' : undefined}>All</a></li>
+        <ul class="chips chips-scroll" aria-label={t('Filter by category')}>
+          <li><a class="chip" href={params({ category: null })} aria-current={!category ? 'true' : undefined}>{t('All')}</a></li>
           {shownCats.map((c) => (
             <li>
               <a class="chip" href={params({ category: c.slug })} aria-current={category?.id === c.id ? 'true' : undefined}>
@@ -115,13 +118,13 @@ export function ProductsPage({ s, url, q, correctedFrom, category, categories, c
         {result.items.length ? (
           <>
             <ProductGrid items={result.items} s={s} />
-            <Pagination page={result.page} pages={result.pages} baseUrl={url} />
+            <Pagination s={s} page={result.page} pages={result.pages} baseUrl={url} />
           </>
         ) : (
           <div class="empty">
-            <h2>Nothing found{q ? ` for “${q}”` : ''}</h2>
-            <p>{filtering ? `Try a wider price range or show ${soldLabel} ${w.many} too.` : 'Try a shorter word, check the spelling, or browse a different category.'}</p>
-            <a class="btn btn-brand" href={filtering ? params({ min: null, max: null, stock: null }) : '/products'}>{filtering ? 'Clear filters' : `See all ${w.many}`}</a>
+            <h2>{q ? t('Nothing found for “{q}”', { q }) : t('Nothing found')}</h2>
+            <p>{filtering ? t('Try a wider price range or show {sold} {many} too.', { sold: soldLabel, many: w.many }) : t('Try a shorter word, check the spelling, or browse a different category.')}</p>
+            <a class="btn btn-brand" href={filtering ? params({ min: null, max: null, stock: null }) : h('/products')}>{filtering ? t('Clear filters') : t('See all {many}', w)}</a>
           </div>
         )}
       </div>

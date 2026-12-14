@@ -135,9 +135,13 @@ for (let d = 29; d >= 0; d--) {
   const n = Math.round((weekday >= 5 ? 14 : 8) + R() * 6 + (29 - d) * 0.15);
   for (let i = 0; i < n; i++) {
     const p = R() < 0.55 ? pick(popular) : pick(live);
-    rows.push(`(${p.id}, ${q(method())}, ${q(`seed${Math.floor(R() * 1e9).toString(16)}`)}, datetime('now', '-${d} days', '-${Math.floor(R() * 600)} minutes'))`);
+    rows.push(`(${p.id}, ${q(method())}, ${q(Math.floor(R() * 2 ** 48).toString(16).padStart(12, '0'))}, datetime('now', '-${d} days', '-${Math.floor(R() * 600)} minutes'))`);
   }
 }
 for (let i = 0; i < rows.length; i += 100) out.push(`INSERT INTO enquiries (product_id, method, visitor, created_at) VALUES ${rows.slice(i, i + 100).join(', ')};`);
+// Inbox: only today's taps are still new; a few older ones carry the notes a seller might keep.
+out.push("UPDATE enquiries SET status = 'done' WHERE created_at < datetime('now', '-1 day');");
+const notes = ['Called back, will visit the shop on Saturday', 'Asked for delivery to Ipoh, quoted RM 25', 'Wants it in a darker glaze, checking with the potter', 'Paid by bank transfer, collected'];
+notes.forEach((n, i) => out.push(`UPDATE enquiries SET note = ${q(n)} WHERE id = (SELECT id FROM enquiries WHERE status = 'done' AND method IN ('whatsapp', 'call') ORDER BY created_at DESC LIMIT 1 OFFSET ${i * 3});`));
 
 console.log(out.join('\n'));

@@ -7,6 +7,7 @@ import {
 import type { AppEnv } from '../lib/types';
 import { clampInt, mediaUrl, parseMoney } from '../lib/util';
 import { words } from '../lib/wording';
+import { tr } from '../lib/i18n';
 import { AboutPage, MessagePage } from '../views/site/about';
 import { HomePage } from '../views/site/home';
 import { ProductPage } from '../views/site/product';
@@ -73,7 +74,7 @@ site.get('/products', async (c) => {
 site.get('/p/:slug', async (c) => {
   const s = c.get('settings');
   const p = await getProductBySlug(c.env.DB, c.req.param('slug'));
-  if (!p) return c.html(<MessagePage s={s} code={404} title={`This ${words(s).one} is no longer listed`} text="It may have been sold or renamed. Have a look at what else is available." />, 404);
+  if (!p) return c.html(<MessagePage s={s} code={404} title={tr(s)('This {one} is no longer listed', words(s))} text={tr(s)('It may have been sold or renamed. Have a look at what else is available.')} />, 404);
   const [images, variants, related] = await Promise.all([
     productImages(c.env.DB, p.id),
     productVariants(c.env.DB, p.id),
@@ -90,9 +91,11 @@ site.get('/about', async (c) => {
   return c.html(<AboutPage s={s} categories={categories} total={total?.n ?? 0} canonical={`${new URL(c.req.url).origin}/about`} />);
 });
 
-site.get('/offline', (c) =>
-  c.html(<MessagePage s={c.get('settings')} title="You are offline" text={`Pages you have opened before still work. Reconnect to see the latest ${words(c.get('settings')).many} and prices.`} />),
-);
+site.get('/offline', (c) => {
+  const s = c.get('settings');
+  const t = tr(s);
+  return c.html(<MessagePage s={s} title={t('You are offline')} text={t('Pages you have opened before still work. Reconnect to see the latest {many} and prices.', words(s))} />);
+});
 
 site.get('/manifest.webmanifest', (c) => {
   const s = c.get('settings');
@@ -121,8 +124,8 @@ site.get('/manifest.webmanifest', (c) => {
     categories: ['shopping'],
     icons,
     shortcuts: [
-      { name: `Browse ${words(s).many}`, url: '/products', icons: [{ src: icons[0].src, sizes: '192x192' }] },
-      { name: 'Search', url: '/products?focus=search', icons: [{ src: icons[0].src, sizes: '192x192' }] },
+      { name: tr(s)('Browse {many}', words(s)), url: '/products', icons: [{ src: icons[0].src, sizes: '192x192' }] },
+      { name: tr(s)('Search'), url: '/products?focus=search', icons: [{ src: icons[0].src, sizes: '192x192' }] },
     ],
   };
   return c.body(JSON.stringify(manifest), 200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' });
@@ -131,6 +134,14 @@ site.get('/manifest.webmanifest', (c) => {
 // Uploaded images from R2. Keys contain a random id, so they can be cached forever.
 site.get('/media/*', async (c) => {
   const key = c.req.path.slice('/media/'.length);
+  // Serve from Cloudflare's edge cache when possible: every R2 read counts towards the free 10 million a month.
+  const cache = (caches as unknown as { default: Cache }).default;
+  const cacheKey = new Request(new URL(c.req.path, c.req.url).toString());
+  const hit = await cache.match(cacheKey).catch(() => undefined);
+  if (hit) {
+    if (c.req.header('if-none-match') && c.req.header('if-none-match') === hit.headers.get('etag')) return new Response(null, { status: 304, headers: hit.headers });
+    return hit;
+  }
   const obj = await c.env.MEDIA.get(key);
   if (!obj) return c.notFound();
   const headers = new Headers();
@@ -138,7 +149,9 @@ site.get('/media/*', async (c) => {
   headers.set('etag', obj.httpEtag);
   headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   if (c.req.header('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers });
-  return new Response(obj.body, { headers });
+  const res = new Response(obj.body, { headers });
+  c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()).catch(() => {}));
+  return res;
 });
 
 site.get('/ph/:file', (c) => {
