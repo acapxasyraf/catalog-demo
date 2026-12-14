@@ -85,7 +85,7 @@ export type Settings = {
   /** Per-request language context. Never saved. */
   ui?: Ui;
   /** Admin pages only: latest free-tier check and new-enquiry count. Never saved. */
-  admin?: { usage: UsageSnapshot | null; unread: number; support: string; hub: boolean; tour: { index: number; mandatory: boolean } | null };
+  admin?: { usage: UsageSnapshot | null; unread: number; support: string; hub: boolean; tour: { index: number; mandatory: boolean } | null; team: boolean; sales?: Member };
 };
 
 export const DAYS = ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'] as const;
@@ -200,6 +200,11 @@ export type ProductRow = {
   /** Filter values in one standard wording, JSON { key: value } (set by refreshListings). */
   facets?: string;
   sku: string;
+  /** Owner-only (template 1.8): lowest price and private note; never on the public site. */
+  lowest_cents?: number | null;
+  private_note?: string;
+  /** Team member who added the listing; theirs start hidden. */
+  added_by?: number | null;
   availability: string;
   featured: number;
   published: number;

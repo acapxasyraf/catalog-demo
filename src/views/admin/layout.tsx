@@ -1,14 +1,14 @@
 import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
 import type { Settings } from '../../lib/types';
-import { IconBox, IconExternal, IconGlobe, IconGrid, IconLogout, IconMail, IconPalette, IconSettings, IconTag, IconText, IconUser } from '../icons';
+import { IconBox, IconExternal, IconGlobe, IconGrid, IconLogout, IconMail, IconPalette, IconSettings, IconTag, IconText, IconUser, IconUsers } from '../icons';
 import { ASSET_VERSION, Monogram, themeStyle } from '../site/layout';
 import { words } from '../../lib/wording';
 import { clientTextsJson, tr, ui, type T } from '../../lib/i18n';
 import { BLOCK_AT, level, worst, type Meter } from '../../lib/usage';
 import { HELP_FOR, fill, tourSteps } from '../../lib/guide';
 
-export type Section = 'dashboard' | 'products' | 'enquiries' | 'categories' | 'settings' | 'appearance' | 'texts' | 'usage' | 'account' | 'guide' | 'seo';
+export type Section = 'dashboard' | 'products' | 'enquiries' | 'categories' | 'settings' | 'appearance' | 'texts' | 'usage' | 'account' | 'guide' | 'seo' | 'team' | 'stock';
 
 export function AdminShell({ s, title, children }: { s: Settings; title: string; children: Child }) {
   const lang = ui(s).lang;
@@ -44,10 +44,19 @@ export function AdminLayout({ s, title, section, notice, error, children, action
   const unread = s.admin?.unread ?? 0;
   const top = worst(s.admin?.usage);
   const alert = top && level(top) !== 'ok' ? top : null;
-  const items: [Section, string, string, any][] = [
+  const sales = s.admin?.sales;
+  const items: [Section, string, string, any][] = sales ? [
+    // A salesperson's menu (template 1.8): only what the owner allows.
+    ['dashboard', t('Overview'), '/admin', <IconGrid />],
+    ['stock', t('Stock'), '/admin/stock', <IconBox />],
+    ...(sales.perms.leads !== 'none' ? [['enquiries', t('Leads'), '/admin/enquiries', <IconMail />] as [Section, string, string, any]] : []),
+    ['account', t('Account'), '/admin/account', <IconUser />],
+    ['guide', t('Guide'), '/admin/guide', <IconHelp />],
+  ] : [
     ['dashboard', t('Overview'), '/admin', <IconGrid />],
     ['products', words(s).Many, '/admin/products', <IconBox />],
     ['enquiries', t('Enquiries'), '/admin/enquiries', <IconMail />],
+    ...(s.admin?.team ? [['team', t('Sales team'), '/admin/team', <IconUsers />] as [Section, string, string, any]] : []),
     ['categories', t('Categories'), '/admin/categories', <IconTag />],
     ['settings', t('Store settings'), '/admin/settings', <IconSettings />],
     ['appearance', t('Appearance'), '/admin/appearance', <IconPalette />],

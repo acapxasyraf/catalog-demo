@@ -133,7 +133,8 @@ export async function productEnquiryStats(db: D1Database, productId: number, day
 /* Inbox                                                               */
 /* ------------------------------------------------------------------ */
 
-export type InboxFilters = { status: '' | 'new' | 'done'; method: string; productId: number | null; days: number };
+/** rep (template 1.8): 0 = everyone's, a team member id = theirs, -1 = buyers who came without a salesperson. */
+export type InboxFilters = { status: '' | 'new' | 'done'; method: string; productId: number | null; days: number; rep: number };
 
 export type InboxRow = {
   id: number;
@@ -149,6 +150,8 @@ export type InboxRow = {
   image_key: string | null;
   option1: string | null;
   option2: string | null;
+  team_member_id: number | null;
+  team_member_name: string;
 };
 
 function inboxWhere(f: InboxFilters): [string, unknown[]] {
@@ -158,10 +161,12 @@ function inboxWhere(f: InboxFilters): [string, unknown[]] {
   if (f.method) { where.push('e.method = ?'); args.push(f.method); }
   if (f.productId) { where.push('e.product_id = ?'); args.push(f.productId); }
   if (f.days > 0) { where.push("e.created_at >= datetime('now', ?)"); args.push(`-${f.days} days`); }
+  if (f.rep > 0) { where.push('e.team_member_id = ?'); args.push(f.rep); }
+  if (f.rep === -1) where.push('e.team_member_id IS NULL');
   return [where.length ? `WHERE ${where.join(' AND ')}` : '', args];
 }
 
-const INBOX_SELECT = `SELECT e.id, e.created_at, e.method, e.visitor, e.status, e.note, e.lang, e.product_id,
+const INBOX_SELECT = `SELECT e.id, e.created_at, e.method, e.visitor, e.status, e.note, e.lang, e.product_id, e.team_member_id, e.team_member_name,
   p.title, p.slug, v.option1, v.option2,
   (SELECT key FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort, i.id LIMIT 1) AS image_key
   FROM enquiries e LEFT JOIN products p ON p.id = e.product_id LEFT JOIN product_variants v ON v.id = e.variant_id`;

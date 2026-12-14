@@ -406,19 +406,25 @@ export function ProductForm({ s, p, images, variants, categories, enquiries, upl
   const readiness = searchReadiness(t, p, images, kind, split.attrs, faqs);
   const money = (c: number | null | undefined) => (c === null || c === undefined ? '' : (c / 100).toFixed(2));
   const hasOptions = !!p?.option1_name || variants.length > 0;
+  // Template 1.8: a salesperson edits content only; the owner keeps visibility, featuring and deleting.
+  const sales = s.admin?.sales;
+  const showLowest = sales ? sales.perms.lowest : !!(s.admin?.team || p?.lowest_cents != null || p?.private_note);
+  const showNote = sales ? sales.perms.notes : showLowest;
   return (
     <AdminLayout
       s={s}
       title={isNew ? t('Add {one}', w) : t('Edit {one}', w)}
-      section="products"
+      section={sales ? 'stock' : 'products'}
       error={error}
       notice={notice}
       actions={
         isNew ? undefined : (
           <>
-            <form method="post" action={`/admin/products/${p!.id}/duplicate`} class="inline">
-              <button class="btn btn-ghost" type="submit" title={t('Makes a hidden copy with the same details and photos')}><IconPlus size={18} /> {t('Duplicate')}</button>
-            </form>
+            {!sales && (
+              <form method="post" action={`/admin/products/${p!.id}/duplicate`} class="inline">
+                <button class="btn btn-ghost" type="submit" title={t('Makes a hidden copy with the same details and photos')}><IconPlus size={18} /> {t('Duplicate')}</button>
+              </form>
+            )}
             {p?.published ? <a class="btn btn-ghost" href={`/p/${p.slug}`} target="_blank" rel="noopener"><IconExternal size={18} /> {t('View in store')}</a> : null}
           </>
         )
@@ -603,9 +609,33 @@ export function ProductForm({ s, p, images, variants, categories, enquiries, upl
           </section>
           <section class="panel">
             <h2>{t('Visibility')}</h2>
-            <label class="switch"><input type="checkbox" name="published" value="1" checked={isNew || !!p?.published} /> <span>{t('Show in store')}</span></label>
-            <label class="switch"><input type="checkbox" name="featured" value="1" checked={!!p?.featured} /> <span>{t('Feature on home page')}</span></label>
+            {sales ? (
+              <p class="muted" data-visibility-note>{p?.published ? t('On the site. Only the owner can hide or feature it.') : t('Hidden until the owner shows it in the store.')}</p>
+            ) : (
+              <>
+                <label class="switch"><input type="checkbox" name="published" value="1" checked={isNew || !!p?.published} /> <span>{t('Show in store')}</span></label>
+                <label class="switch"><input type="checkbox" name="featured" value="1" checked={!!p?.featured} /> <span>{t('Feature on home page')}</span></label>
+              </>
+            )}
           </section>
+          {(showLowest || showNote) && (
+            <section class="panel panel-private" data-team-only>
+              <h2>{t('Only for your team')}</h2>
+              <p class="muted small">{sales ? t('Buyers never see these.') : t('Buyers never see these. Salespeople see them only if you allow it on the Sales team page.')}</p>
+              {showLowest && (
+                <label class="field">
+                  <span>{t('Lowest price ({symbol})', { symbol: currencySymbol(s) })}</span>
+                  <input name="lowest_price" inputmode="decimal" value={money(p?.lowest_cents)} readonly={!!sales} />
+                </label>
+              )}
+              {showNote && (
+                <label class="field">
+                  <span>{t('Private note')}</span>
+                  <textarea name="private_note" rows={3} maxlength={2000} readonly={!!sales} placeholder={t('For example: reserved for Encik Ali, deposit paid')}>{p?.private_note ?? ''}</textarea>
+                </label>
+              )}
+            </section>
+          )}
           <section class="panel">
             <h2>{t('Price and stock')}</h2>
             <div class="field-row">
@@ -651,11 +681,11 @@ export function ProductForm({ s, p, images, variants, categories, enquiries, upl
           </section>
           <div class="form-actions sticky-actions">
             <button class="btn btn-brand btn-lg" type="submit">{isNew ? t('Add {one}', w) : t('Save changes')}</button>
-            <a class="btn btn-ghost" href="/admin/products">{t('Cancel')}</a>
+            <a class="btn btn-ghost" href={sales ? '/admin/stock' : '/admin/products'}>{t('Cancel')}</a>
           </div>
         </div>
       </form>
-      {!isNew && (
+      {!isNew && !sales && (
         <form method="post" action={`/admin/products/${p!.id}/delete`} class="danger-zone" data-confirm={t('Delete this {one} permanently? Its photos are removed too.', w)}>
           <div>
             <h2>{t('Delete {one}', w)}</h2>
@@ -1013,7 +1043,7 @@ const BULK: Record<string, string> = {
   publish: msg('Show in store'), unpublish: msg('Hide from store'), feature: msg('Feature on home page'), unfeature: msg('Stop featuring'),
   availability: msg('Set availability…'), category: msg('Move to category…'), delete: msg('Delete'),
 };
-const ACTORS: Record<string, string> = { owner: msg('You'), support: msg('Support'), visitor: msg('Visitor'), system: msg('System') };
+const ACTORS: Record<string, string> = { owner: msg('You'), support: msg('Support'), visitor: msg('Visitor'), system: msg('System'), sales: msg('Salesperson') };
 
 function ActivityList({ s, rows }: { s: Settings; rows: ActivityRow[] }) {
   const t = tr(s);
