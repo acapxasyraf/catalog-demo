@@ -266,6 +266,72 @@ sections.owner = async (browser) => {
   ok(['review_shown', 'review_hidden', 'review_replied', 'review_deleted', 'reviews_settings'].every((a) => acts.includes(a)), 'Owner actions are in the activity log');
 };
 
+sections.public = async (browser) => {
+  log('# What buyers see');
+  const vctx = await browser.newContext({ userAgent: PHONE });
+  const v = await vctx.newPage();
+  const pages = ['/reviews', '/', '/about', `/p/${state.reviewSlug}`];
+  await v.goto(BASE + '/reviews');
+  ok((await v.textContent('main')).includes('Great car <b>bold</b><script>') && (await v.evaluate(() => window.__pwned)) === undefined, '/reviews shows the review, markup as text');
+  ok((await v.textContent('[data-review-score]')).includes('4.5 from 2 reviews'), 'Average and count');
+  ok((await v.textContent('main')).includes('Reply from'), 'The owner’s reply is shown');
+  ok((await v.textContent('[data-served-by]')).includes('Ali Rahman'), 'Served by Ali on his buyer’s review');
+  await v.goto(BASE + '/');
+  ok(await v.isVisible('[data-section=reviews] [data-public-review]'), 'Home page Reviews section');
+  ok(await v.isVisible('[data-footer-reviews]'), 'Footer links to the reviews');
+  await v.goto(BASE + '/about');
+  ok((await v.getAttribute('[data-review-score]', 'href')).endsWith('/reviews'), 'About page shows the average with a link');
+  await v.goto(BASE + `/p/${state.reviewSlug}`);
+  ok((await v.textContent('#reviews')).includes('Siti'), 'The listing shows its own review');
+  // The private note never reaches buyers, crawlers or feeds.
+  const leaks = [];
+  for (const path of [...pages, `/p/${state.reviewSlug}.md`, '/llms.txt', '/sitemap-pages.xml', '/feeds/products.xml', '/ms/reviews']) {
+    const body = await (await fetch(BASE + path, { headers: { 'user-agent': PHONE } })).text();
+    if (body.includes('PRIVATE-NOTE-7731')) leaks.push(path);
+  }
+  ok(leaks.length === 0, `Private note appears on no public page (${leaks.join(', ') || 'none'})`);
+  ok((await (await fetch(BASE + '/sitemap-pages.xml')).text()).includes('/reviews</loc>'), 'Sitemap lists /reviews');
+  ok(!(await (await fetch(BASE + `/p/${state.reviewSlug}`)).text()).includes('"aggregateRating"'), 'No star markup for search engines');
+  // Ali switched off: his name leaves the public card, stays in the admin.
+  const o = state.owner;
+  await post(o, `/admin/team/${state.aliId}/active`, { active: '0' });
+  await v.goto(BASE + '/reviews');
+  ok(!(await v.isVisible('[data-served-by]')), 'Switched-off salesperson is no longer named publicly');
+  await o.goto(BASE + '/admin/reviews?f=shown');
+  ok((await o.textContent('main')).includes('via Ali Rahman'), 'The admin still says who brought the buyer');
+  await post(o, `/admin/team/${state.aliId}/active`, { active: '1' });
+  // Show off: all gone; on again: back.
+  await post(o, '/admin/reviews/settings', { auto: '0', average: '1' });
+  ok((await fetch(BASE + '/reviews')).status === 404, 'Show off: /reviews is gone');
+  await v.goto(BASE + '/');
+  ok(!(await v.isVisible('[data-section=reviews]')) && !(await v.isVisible('[data-footer-reviews]')), 'Show off: no home section, no footer link');
+  await v.goto(BASE + `/p/${state.reviewSlug}`);
+  ok(!(await v.isVisible('#reviews')), 'Show off: no listing reviews');
+  await post(o, '/admin/reviews/settings', { show: '1', average: '1' });
+  ok((await fetch(BASE + '/reviews')).status === 200, 'Show on again: back as they were');
+  // Average off: no score, reviews stay.
+  await post(o, '/admin/reviews/settings', { show: '1' });
+  await v.goto(BASE + '/reviews');
+  ok(!(await v.isVisible('[data-review-score]')) && (await v.isVisible('[data-public-review]')), 'Average off: reviews without the score');
+  await post(o, '/admin/reviews/settings', { show: '1', average: '1' });
+  // The feature switched off from the hub: everything goes, buttons too; nothing is deleted.
+  await features({ reviews: { on: false }, team: { on: true } });
+  ok((await fetch(BASE + '/reviews')).status === 404 && (await fetch(BASE + state.link.replace(BASE, ''))).status === 404, 'Feature off: /reviews and review links are gone');
+  await v.goto(BASE + '/');
+  ok(!(await v.isVisible('[data-section=reviews]')), 'Feature off: no home section');
+  await o.goto(BASE + '/admin/enquiries');
+  ok(!(await o.isVisible('[data-ask-review]')), 'Feature off: no Ask for a review buttons');
+  await features({ reviews: { on: true }, team: { on: true } });
+  ok(rows('SELECT COUNT(*) AS n FROM reviews')[0].n === 2, 'Feature on again: the reviews are still there');
+  // Deleting the listing keeps its review, without the listing.
+  await post(o, `/admin/products/${state.reviewProduct}/delete`, {});
+  const kept = rows(`SELECT product_id FROM reviews WHERE id = ${state.reviewId}`)[0];
+  ok(kept && kept.product_id === null, 'A deleted listing’s review stays, without the listing');
+  await v.goto(BASE + '/reviews');
+  ok((await v.textContent('main')).includes('Siti'), 'and is still on /reviews');
+  await vctx.close();
+};
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);

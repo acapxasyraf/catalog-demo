@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
-import { addLinkReview, openLink, readReviewForm, reviewsOn, type OpenLink } from '../lib/reviews';
+import { addLinkReview, openLink, publicReviews, readReviewForm, reviewsOn, type OpenLink } from '../lib/reviews';
+import { ReviewsPage } from '../views/site/reviews';
 import { logActivity } from '../lib/activity';
 import { ReviewLinkFormPage, ReviewThanksPage, type ReviewFor } from '../views/site/review';
 import { setCookie } from 'hono/cookie';
@@ -28,13 +29,14 @@ const publishedCount = (db: D1Database) => db.prepare('SELECT COUNT(*) AS n FROM
 site.get('/', async (c) => {
   const s = c.get('settings');
   const db = c.env.DB;
-  const [featured, latest, categories, total] = await Promise.all([
+  const [featured, latest, categories, total, reviews] = await Promise.all([
     featuredProducts(db, 10),
     newestProducts(db, 8, true),
     listCategories(db),
     publishedCount(db),
+    s.ui?.reviews?.count ? publicReviews(db, { team: teamOn(c.env, s), perPage: 3 }).then((r) => r.items) : Promise.resolve([]),
   ]);
-  return c.html(<HomePage s={s} featured={featured} latest={latest} categories={categories} total={total?.n ?? 0} canonical={`${new URL(c.req.url).origin}/`} />);
+  return c.html(<HomePage s={s} featured={featured} latest={latest} categories={categories} total={total?.n ?? 0} canonical={`${new URL(c.req.url).origin}/`} reviews={reviews} />);
 });
 
 site.get('/products', async (c) => {
@@ -108,15 +110,16 @@ site.get('/p/:slug', async (c) => {
   const s = c.get('settings');
   const p = await getProductBySlug(c.env.DB, c.req.param('slug'));
   if (!p) return c.html(<MessagePage s={s} code={404} title={tr(s)('This {one} is no longer listed', words(s))} text={tr(s)('It may have been sold or renamed. Have a look at what else is available.')} />, 404);
-  const [images, variants, related] = await Promise.all([
+  const [images, variants, related, reviews] = await Promise.all([
     productImages(c.env.DB, p.id),
     productVariants(c.env.DB, p.id),
     relatedProducts(c.env.DB, p, 4),
+    s.ui?.reviews?.count ? publicReviews(c.env.DB, { team: teamOn(c.env, s), productId: p.id, perPage: 10 }) : Promise.resolve(undefined),
   ]);
   const url = `${new URL(c.req.url).origin}/p/${p.slug}`;
   c.set('viewedProduct', p.id);
   const selectedId = Number(c.req.query('v')) || null;
-  return c.html(<ProductPage s={s} p={p} images={images} variants={variants} selectedId={selectedId} related={related} url={url} />);
+  return c.html(<ProductPage s={s} p={p} images={images} variants={variants} selectedId={selectedId} related={related} url={url} reviews={reviews} />);
 });
 
 site.get('/about', async (c) => {
@@ -201,6 +204,17 @@ const xml = (body: string) =>
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // A salesperson's link (template 1.8): remembers them on this phone for 30 days, then opens the home page.
+/** Reviews (template 1.9): every shown review, newest first. There only while buyers can see reviews. */
+site.get('/reviews', async (c) => {
+  const s = c.get('settings');
+  const sum = s.ui?.reviews;
+  if (!sum || (!sum.count && !sum.open)) return c.notFound();
+  const url = new URL(c.req.url);
+  const page = Math.max(1, Math.floor(Number(c.req.query('page')) || 1));
+  const r = await publicReviews(c.env.DB, { team: teamOn(c.env, s), page });
+  return c.html(<ReviewsPage s={s} items={r.items} total={r.total} average={r.average} page={page} url={url} />);
+});
+
 /** Reviews (template 1.9): a buyer reviews the store through a one-time link. */
 const reviewLinkGone = (c: Context<AppEnv>) => {
   const s = c.get('settings');
@@ -292,7 +306,8 @@ site.get('/sitemap.xml', async (c) => {
 site.get('/sitemap-pages.xml', async (c) => {
   const origin = new URL(c.req.url).origin;
   const cats = await listCategories(c.env.DB);
-  const urls = ['/', '/products', '/about', ...cats.filter((x) => (x.count ?? 0) > 0).map((x) => `/products?category=${encodeURIComponent(x.slug)}`)];
+  const reviews = c.get('settings').ui?.reviews;
+  const urls = ['/', '/products', '/about', ...(reviews?.count ? ['/reviews'] : []), ...cats.filter((x) => (x.count ?? 0) > 0).map((x) => `/products?category=${encodeURIComponent(x.slug)}`)];
   return xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${esc(origin + u)}</loc></url>`).join('\n')}\n</urlset>`);
 });
 

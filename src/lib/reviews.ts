@@ -188,3 +188,37 @@ export async function markSeen(db: D1Database, ids: number[]) {
   if (!ids.length) return;
   await db.prepare(`UPDATE reviews SET seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE seen_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
 }
+
+export type PublicReview = {
+  id: number; rating: number; body: string; name: string; source: 'link' | 'open'; reply: string; created_at: string;
+  title: string | null; slug: string | null; served_by: string | null;
+};
+export type ReviewSummary = { count: number; average: number | null };
+
+/** What buyers see: shown reviews only, never the private note. Average and count over shown reviews. */
+export async function reviewSummary(db: D1Database): Promise<ReviewSummary> {
+  const r = await db.prepare("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM reviews WHERE status = 'shown'").first<{ n: number; avg: number | null }>();
+  return { count: r?.n ?? 0, average: r?.avg == null ? null : Math.round(r.avg * 10) / 10 };
+}
+
+/**
+ * Shown reviews, newest first. A salesperson is named ("Served by") only while they are active and
+ * Sales team is on (`team`).
+ */
+export async function publicReviews(db: D1Database, opts: { team: boolean; productId?: number; page?: number; perPage?: number }) {
+  const per = opts.perPage ?? REVIEWS_PER_PAGE;
+  const page = Math.max(1, opts.page ?? 1);
+  const where = opts.productId ? "r.status = 'shown' AND r.product_id = ?" : "r.status = 'shown'";
+  const args = opts.productId ? [opts.productId] : [];
+  const [rows, count] = await db.batch([
+    db.prepare(
+      `SELECT r.id, r.rating, r.body, r.name, r.source, r.reply, r.created_at, p.title, CASE WHEN p.published = 1 THEN p.slug END AS slug,
+              CASE WHEN ? = 1 AND m.active = 1 AND m.user_id IS NOT NULL THEN m.name END AS served_by
+         FROM reviews r LEFT JOIN products p ON p.id = r.product_id LEFT JOIN team_members m ON m.id = r.team_member_id
+        WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`,
+    ).bind(opts.team ? 1 : 0, ...args, per, (page - 1) * per),
+    db.prepare(`SELECT COUNT(*) AS n, AVG(rating) AS avg FROM reviews r WHERE ${where}`).bind(...args),
+  ]);
+  const c = count.results[0] as { n: number; avg: number | null };
+  return { items: rows.results as PublicReview[], total: c.n, average: c.avg == null ? null : Math.round(c.avg * 10) / 10 };
+}
