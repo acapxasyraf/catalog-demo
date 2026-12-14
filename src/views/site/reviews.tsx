@@ -4,6 +4,7 @@ import type { PublicReview } from '../../lib/reviews';
 import { dateLocale, href, tr, ui } from '../../lib/i18n';
 import { Pagination } from './components';
 import { Layout } from './layout';
+import { ReviewForm, type ReviewDraft, type ReviewErrors } from './review';
 
 export const Stars = ({ n, label }: { n: number; label: string }) => (
   <span class="stars" role="img" aria-label={label}>{'★★★★★'.slice(0, Math.round(n))}<span class="stars-off">{'★★★★★'.slice(Math.round(n))}</span></span>
@@ -57,6 +58,18 @@ export function ReviewsSection({ s, items, hidden }: { s: Settings; items: Publi
       </div>
       <ReviewScore s={s} average={sum.average} count={sum.count} />
       <div class="review-grid">{items.map((r) => <ReviewCard s={s} r={r} />)}</div>
+    </section>
+  );
+}
+
+/** The open form at the bottom of /reviews (owner's choice). */
+export function OpenReview({ s, draft, errors }: { s: Settings; draft: ReviewDraft; errors: ReviewErrors }) {
+  const t = tr(s);
+  return (
+    <section class="review-open" id="write" data-open-review>
+      <h2>{t('Write a review')}</h2>
+      <p class="muted small">{t('{store} reads every review before it appears. Reviews written here are marked “Unverified”.', { store: s.storeName })}</p>
+      <ReviewForm s={s} action={href(s, '/reviews')} draft={draft} errors={errors} open />
     </section>
   );
 }

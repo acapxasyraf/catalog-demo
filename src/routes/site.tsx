@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
-import { addLinkReview, openLink, publicReviews, readReviewForm, reviewsOn, type OpenLink } from '../lib/reviews';
-import { ReviewsPage } from '../views/site/reviews';
+import { BOT, visitorId } from '../lib/enquiries';
+import { addLinkReview, addOpenReview, openLink, publicReviews, readReviewForm, reviewsOn, reviewsPublic, type OpenLink } from '../lib/reviews';
+import { OpenReview, ReviewsPage } from '../views/site/reviews';
 import { logActivity } from '../lib/activity';
 import { ReviewLinkFormPage, ReviewThanksPage, type ReviewFor } from '../views/site/review';
 import { setCookie } from 'hono/cookie';
@@ -212,7 +213,36 @@ site.get('/reviews', async (c) => {
   const url = new URL(c.req.url);
   const page = Math.max(1, Math.floor(Number(c.req.query('page')) || 1));
   const r = await publicReviews(c.env.DB, { team: teamOn(c.env, s), page });
-  return c.html(<ReviewsPage s={s} items={r.items} total={r.total} average={r.average} page={page} url={url} />);
+  return c.html(<ReviewsPage s={s} items={r.items} total={r.total} average={r.average} page={page} url={url} form={sum.open ? <OpenReview s={s} draft={{ rating: 0, body: '', name: '', note: '' }} errors={{}} /> : undefined} />);
+});
+
+/** The open form (only when the owner allows it): unverified, always waits for the owner, one per visitor a day. */
+site.post('/reviews', async (c) => {
+  const s = c.get('settings');
+  // (The reviews summary on s.ui is only worked out for page views, so check the settings here.)
+  if (!reviewsPublic(c.env, s) || !s.reviews.open) return c.notFound();
+  const db = c.env.DB;
+  const t = tr(s);
+  const ua = c.req.header('user-agent') ?? '';
+  const f = await c.req.parseBody();
+  const thanks = () => c.html(<ReviewThanksPage s={s} shown={false} open />);
+  if (BOT.test(ua) || !ua) return c.text(t('Reviews can only be written in a browser.'), 403);
+  // Bots fill in the hidden field: pretend it worked.
+  if (typeof f.website === 'string' && f.website.trim()) return thanks();
+  const { input, problems } = readReviewForm(f, t);
+  const url = new URL(c.req.url);
+  const again = async (errors: Record<string, string>, status: 400 | 429) => {
+    const r = await publicReviews(db, { team: teamOn(c.env, s), page: 1 });
+    return c.html(<ReviewsPage s={s} items={r.items} total={r.total} average={r.average} page={1} url={url} form={<OpenReview s={s} draft={input} errors={errors} />} />, status);
+  };
+  if (Object.keys(problems).length) return again(problems, 400);
+  const ip = c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for') ?? 'local';
+  const visitor = await visitorId(db, new Date().toISOString().slice(0, 10), { ip, ua });
+  const res = await addOpenReview(db, input, visitor, ui(s).lang);
+  if (res === 'again') return again({ form: t('You already wrote a review today. Thank you!') }, 429);
+  if (res === 'busy') return again({ form: t('We are getting many reviews today. Please try again tomorrow.') }, 429);
+  await logActivity(db, 'visitor', 'review_received', `★${input.rating} · open form`).run();
+  return thanks();
 });
 
 /** Reviews (template 1.9): a buyer reviews the store through a one-time link. */

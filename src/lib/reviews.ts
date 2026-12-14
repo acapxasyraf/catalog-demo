@@ -222,3 +222,24 @@ export async function publicReviews(db: D1Database, opts: { team: boolean; produ
   const c = count.results[0] as { n: number; avg: number | null };
   return { items: rows.results as PublicReview[], total: c.n, average: c.avg == null ? null : Math.round(c.avg * 10) / 10 };
 }
+
+export const OPEN_PER_DAY = 20;
+
+/**
+ * A review from the open form on /reviews. Always waits for the owner and is marked unverified.
+ * Returns 'saved', 'again' (this visitor already wrote one today) or 'busy' (the store's daily cap).
+ */
+export async function addOpenReview(db: D1Database, r: ReviewInput, visitor: string, lang: string): Promise<'saved' | 'again' | 'busy'> {
+  const today = new Date().toISOString().slice(0, 10);
+  const counts = await db
+    .prepare("SELECT COALESCE(SUM(visitor = ?), 0) AS mine, COUNT(*) AS all_today FROM reviews WHERE source = 'open' AND created_at >= ?")
+    .bind(visitor, `${today}T00:00:00Z`)
+    .first<{ mine: number; all_today: number }>();
+  if ((counts?.mine ?? 0) > 0) return 'again';
+  if ((counts?.all_today ?? 0) >= OPEN_PER_DAY) return 'busy';
+  await db
+    .prepare("INSERT INTO reviews (rating, body, name, private_note, source, status, lang, visitor) VALUES (?, ?, ?, ?, 'open', 'waiting', ?, ?)")
+    .bind(r.rating, r.body, r.name, r.note, lang, visitor)
+    .run();
+  return 'saved';
+}

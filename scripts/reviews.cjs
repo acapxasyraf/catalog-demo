@@ -332,6 +332,54 @@ sections.public = async (browser) => {
   await vctx.close();
 };
 
+sections.open = async (browser) => {
+  log('# Open review form');
+  const o = state.owner;
+  const vctx = await browser.newContext({ userAgent: PHONE.replace('17_0', '17_5') });
+  const v = await vctx.newPage();
+  await v.goto(BASE + '/reviews');
+  ok(!(await v.isVisible('[data-open-review]')), 'No open form by default');
+  ok((await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': PHONE }, body: new URLSearchParams({ rating: '5', name: 'X' }) })).status === 404, 'Posting is refused while it is off');
+  await post(o, '/admin/reviews/settings', { show: '1', average: '1', open: '1', auto: '1' });
+  await v.goto(BASE + '/reviews');
+  ok(await v.isVisible('[data-open-review]'), 'Owner switches the open form on');
+  await v.click('[data-open-review] label[for=star-2]');
+  await v.fill('[data-open-review] input[name=name]', 'Passer-by');
+  await v.fill('[data-open-review] textarea[name=body]', 'Never bought, just saying');
+  await Promise.all([v.waitForLoadState('networkidle'), v.click('[data-open-review] button[type=submit]')]);
+  ok((await v.textContent('[data-review-thanks]')).includes('owner will read it'), 'Thanks: the owner reads it first');
+  const open = rows("SELECT status, source, visitor FROM reviews WHERE name = 'Passer-by'")[0];
+  ok(open && open.status === 'waiting' && open.source === 'open' && open.visitor, 'Saved as unverified, waiting, even with auto-publish on');
+  // Same visitor again today.
+  await v.goto(BASE + '/reviews');
+  await v.click('[data-open-review] label[for=star-5]');
+  await v.fill('[data-open-review] input[name=name]', 'Passer-by again');
+  await Promise.all([v.waitForLoadState('networkidle'), v.click('[data-open-review] button[type=submit]')]);
+  ok((await v.textContent('[data-open-review]')).includes('already wrote a review today') && rows("SELECT COUNT(*) AS n FROM reviews WHERE name = 'Passer-by again'")[0].n === 0, 'One open review per visitor a day');
+  // Honeypot and bots.
+  const hp = await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': PHONE.replace('17_0', '16_1'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Spam', website: 'http://spam.example' }) });
+  ok(hp.status === 200 && rows("SELECT COUNT(*) AS n FROM reviews WHERE name = 'Spam'")[0].n === 0, 'Hidden field filled: pretends success, stores nothing');
+  const bot = await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': 'python-requests/2.31', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '1', name: 'Bot' }) });
+  ok(bot.status === 403 && rows("SELECT COUNT(*) AS n FROM reviews WHERE name = 'Bot'")[0].n === 0, 'Bots are refused');
+  // The store's daily cap: 20 open reviews a day, then everyone is asked to come back tomorrow.
+  sql("INSERT INTO reviews (rating, name, source, status, visitor) SELECT 3, 'Filler', 'open', 'waiting', 'v' || value FROM json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]')");
+  const busy = await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': PHONE.replace('17_0', '15_2'), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ rating: '4', name: 'Twenty-first' }) });
+  ok(busy.status === 429 && (await busy.text()).includes('many reviews today'), 'Past 20 open reviews a day, the form asks to come back tomorrow');
+  sql("DELETE FROM reviews WHERE name = 'Filler'");
+  // Shown by the owner: labelled unverified.
+  const id = rows("SELECT id FROM reviews WHERE name = 'Passer-by'")[0].id;
+  await post(o, `/admin/reviews/${id}/show`, {});
+  await v.goto(BASE + '/reviews');
+  ok((await v.textContent(`[data-public-review="${id}"]`)).includes('Unverified'), 'Shown open reviews say Unverified');
+  await o.goto(BASE + '/admin/reviews?f=shown');
+  ok((await o.textContent(`[data-review="${id}"] [data-source]`)).includes('Unverified'), 'The owner sees it as unverified too');
+  // Show off closes the form too.
+  await post(o, '/admin/reviews/settings', { average: '1', open: '1' });
+  ok((await fetch(BASE + '/reviews', { method: 'POST', headers: { 'user-agent': PHONE }, body: new URLSearchParams({ rating: '5', name: 'X' }) })).status === 404, 'Show off: the open form is closed');
+  await post(o, '/admin/reviews/settings', { show: '1', average: '1' });
+  await vctx.close();
+};
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
