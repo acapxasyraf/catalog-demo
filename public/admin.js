@@ -2,6 +2,9 @@
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  // Translations for this page's language (an empty object for English pages).
+  const I18N = (() => { try { return JSON.parse(document.getElementById('i18n')?.textContent || '{}'); } catch { return {}; } })();
+  const t = (s, v) => (I18N[s] ?? s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? v[k] : m));
 
   function loadImage(file) {
     return new Promise((resolve, reject) => {
@@ -14,12 +17,53 @@
   }
   const toBlob = (canvas, type, q) => new Promise((r) => canvas.toBlob(r, type, q));
 
-  async function compress(file, max) {
+  /**
+   * Stamps the store name or logo in a corner (or the centre), sized to the photo.
+   * wm = { position: 'br'|'bl'|'tr'|'tl'|'c', text, logo } from the page; logo is a same-site image address.
+   */
+  async function stamp(ctx, w, h, wm) {
+    const pad = Math.round(Math.min(w, h) * 0.035);
+    const place = (bw, bh) => {
+      const x = wm.position === 'c' ? (w - bw) / 2 : wm.position.endsWith('l') ? pad : w - bw - pad;
+      const y = wm.position === 'c' ? (h - bh) / 2 : wm.position.startsWith('t') ? pad : h - bh - pad;
+      return [Math.round(x), Math.round(y)];
+    };
+    ctx.save();
+    if (wm.logo) {
+      const logo = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = wm.logo;
+      });
+      const size = Math.round(Math.min(w, h) * (wm.position === 'c' ? 0.3 : 0.16));
+      const ratio = logo.naturalWidth / logo.naturalHeight || 1;
+      const bw = ratio >= 1 ? size : Math.round(size * ratio);
+      const bh = ratio >= 1 ? Math.round(size / ratio) : size;
+      const [x, y] = place(bw, bh);
+      ctx.globalAlpha = wm.position === 'c' ? 0.35 : 0.7;
+      ctx.drawImage(logo, x, y, bw, bh);
+    } else {
+      const fontSize = Math.max(14, Math.round(Math.min(w, h) * (wm.position === 'c' ? 0.08 : 0.045)));
+      ctx.font = `600 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+      ctx.textBaseline = 'top';
+      const bw = Math.ceil(ctx.measureText(wm.text).width);
+      const [x, y] = place(bw, fontSize);
+      // A soft shadow keeps white text readable on light photos.
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = Math.round(fontSize / 4);
+      ctx.fillStyle = `rgba(255,255,255,${wm.position === 'c' ? 0.5 : 0.85})`;
+      ctx.fillText(wm.text, x, y);
+    }
+    ctx.restore();
+  }
+
+  async function compress(file, max, wm) {
     if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
     const { img, url } = await loadImage(file);
     URL.revokeObjectURL(url);
     const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    if (scale === 1 && file.size < 900_000) return file;
+    if (scale === 1 && file.size < 900_000 && !wm) return file;
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * scale);
     c.height = Math.round(img.naturalHeight * scale);
@@ -28,8 +72,9 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(img, 0, 0, c.width, c.height);
+    if (wm) await stamp(ctx, c.width, c.height, wm);
     const blob = await toBlob(c, 'image/jpeg', 0.86);
-    if (!blob || (scale === 1 && blob.size >= file.size)) return file;
+    if (!blob || (scale === 1 && !wm && blob.size >= file.size)) return file;
     return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
   }
 
@@ -42,6 +87,8 @@
   // ----- Product photos -----
   $$('input[data-compress]').forEach((input) => {
     const max = Number(input.dataset.compress) || 1600;
+    let wm = null;
+    try { wm = input.dataset.watermark ? JSON.parse(input.dataset.watermark) : null; } catch {}
     const preview = $('[data-preview]');
     const submit = input.form && $('button[type=submit]', input.form);
     const zone = input.closest('.dropzone');
@@ -52,10 +99,10 @@
     input.addEventListener('change', async () => {
       const files = [...input.files];
       if (!files.length) return;
-      if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = 'Preparing photos…'; }
+      if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = t('Preparing photos…'); }
       const out = [];
       for (const f of files) {
-        try { out.push(await compress(f, max)); } catch { out.push(f); }
+        try { out.push(await compress(f, max, wm)); } catch { out.push(f); }
       }
       setFiles(input, out);
       if (preview) {
@@ -66,7 +113,7 @@
           img.src = URL.createObjectURL(f);
           img.alt = '';
           const tag = document.createElement('span');
-          tag.textContent = `New, ${Math.round(f.size / 1024)} KB`;
+          tag.textContent = t('New, {kb} KB', { kb: Math.round(f.size / 1024) });
           li.append(img, tag);
           preview.append(li);
         });
@@ -86,7 +133,7 @@
       box.innerHTML = '';
       const pv = document.createElement('img');
       pv.src = url;
-      pv.alt = 'New logo';
+      pv.alt = t('New logo');
       box.append(pv);
       for (const size of [192, 512]) {
         const c = document.createElement('canvas');
@@ -181,10 +228,10 @@
       else if (!n1.value && n1.dataset.saved) n1.value = n1.dataset.saved;
       const has2 = !!n2.value.trim();
       $$('[data-opt2-col]', vbox).forEach((el) => (el.hidden = !has2));
-      $('[data-opt1-head]', vbox).textContent = n1.value.trim() || 'Option 1';
-      $('[data-opt2-head]', vbox).textContent = n2.value.trim() || 'Option 2';
-      $('[data-gen1-label]', vbox).textContent = `${n1.value.trim() || 'First option'} values`;
-      $('[data-gen2-label]', vbox).textContent = `${n2.value.trim() || 'Second option'} values`;
+      $('[data-opt1-head]', vbox).textContent = n1.value.trim() || t('Option 1');
+      $('[data-opt2-head]', vbox).textContent = n2.value.trim() || t('Option 2');
+      $('[data-gen1-label]', vbox).textContent = t('{name} values', { name: n1.value.trim() || t('First option') });
+      $('[data-gen2-label]', vbox).textContent = t('{name} values', { name: n2.value.trim() || t('Second option') });
       if (enabled && !body.children.length) addRow();
     };
     toggle.addEventListener('change', () => { sync(); if (toggle.checked) n1.focus(); });
@@ -199,7 +246,7 @@
       const a = split($('[data-gen1]', vbox).value);
       const b = split($('[data-gen2]', vbox).value);
       if (!a.length) { $('[data-gen1]', vbox).focus(); return; }
-      if (b.length && !n2.value.trim()) n2.value = 'Colour';
+      if (b.length && !n2.value.trim()) n2.value = t('Colour');
       const have = new Set($$('tr', body).map((r) => `${$('[name=v_opt1]', r).value}|${$('[name=v_opt2]', r).value}`));
       // Drop the single empty starter row before adding real ones.
       $$('tr', body).forEach((r) => { if (!$('[name=v_opt1]', r).value && !$('[name=v_opt2]', r).value && !$('[name=v_id]', r).value) r.remove(); });
@@ -226,7 +273,7 @@
       all.checked = every;
       all.indeterminate = n > 0 && !every;
       const whole = scope && every && $('input', scope).checked;
-      count.textContent = n ? `${whole ? totalText.replace(/\D.*/, '') : n} selected` : totalText;
+      count.textContent = n ? t('{n} selected', { n: whole ? totalText.replace(/\D.*/, '') : n }) : totalText;
       actions.classList.toggle('is-active', n > 0);
       if (scope) { scope.hidden = !every; if (!every) $('input', scope).checked = false; }
     };
@@ -263,11 +310,11 @@
           try {
             const r = await fetch('/admin/import/apply', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: imp.dataset.import, offset }) });
             res = await r.json();
-            if (!r.ok) { fatal = res.error || 'The import stopped.'; }
+            if (!r.ok) { fatal = res.error || t('The import stopped.'); }
             break;
           } catch { await new Promise((ok) => setTimeout(ok, 800 * (attempt + 1))); }
         }
-        if (!res) fatal = 'Lost the connection. Products saved so far are kept; upload the file again to finish.';
+        if (!res) fatal = t('Lost the connection. Rows saved so far are kept; upload the file again to finish.');
         if (fatal) break;
         ['created', 'updated', 'failed'].forEach((k) => (sum[k] += res[k]));
         sum.errors.push(...res.errors);
@@ -275,7 +322,7 @@
         offset = res.next;
         const pct = Math.round((res.done / res.total) * 100);
         bar.style.width = pct + '%';
-        status.textContent = `Saved ${res.done} of ${res.total} rows`;
+        status.textContent = t('Saved {done} of {total} rows', res);
       }
       prog.hidden = true;
       result.hidden = false;

@@ -1,5 +1,6 @@
 import type { ProductRow, Settings } from '../../lib/types';
 import { formatPrice, formatPriceRange, mediaUrl } from '../../lib/util';
+import { href as hrefIn, tr } from '../../lib/i18n';
 import { availabilityLabel } from '../../lib/wording';
 import { IconChevronL, IconChevronR } from '../icons';
 
@@ -18,7 +19,7 @@ export function Price({ p, s }: { p: ProductRow; s: Settings }) {
 export function ProductCard({ p, s, vt = true, eager = false }: { p: ProductRow; s: Settings; vt?: boolean; eager?: boolean }) {
   const flag = p.availability === 'out_of_stock' || p.availability === 'low_stock' || p.availability === 'preorder';
   return (
-    <a class="card" href={`/p/${p.slug}`}>
+    <a class="card" href={hrefIn(s, `/p/${p.slug}`)}>
       <div class="card-img" style={vt ? `view-transition-name:p-${p.id}` : undefined}>
         <img src={mediaUrl(p.image_key)} alt="" width={800} height={800} loading={eager ? 'eager' : 'lazy'} decoding="async" />
         {flag && <span class={`flag flag-${p.availability}`}>{availabilityLabel(s, p.availability)}</span>}
@@ -55,23 +56,24 @@ function pageList(page: number, pages: number): (number | '…')[] {
   return out;
 }
 
-export function Pagination({ page, pages, baseUrl }: { page: number; pages: number; baseUrl: URL }) {
+export function Pagination({ s, page, pages, baseUrl }: { s: Settings; page: number; pages: number; baseUrl: URL }) {
   if (pages <= 1) return null;
+  const t = tr(s);
   const href = (n: number) => {
     const u = new URL(baseUrl);
     if (n === 1) u.searchParams.delete('page');
     else u.searchParams.set('page', String(n));
     u.searchParams.delete('focus');
-    return u.pathname + u.search;
+    return hrefIn(s, u.pathname) + u.search;
   };
   return (
-    <nav class="pager" aria-label="Pages">
+    <nav class="pager" aria-label={t('Pages')}>
       {page > 1 ? (
         <a class="pager-step" href={href(page - 1)} rel="prev">
-          <IconChevronL size={18} /> <span>Previous</span>
+          <IconChevronL size={18} /> <span>{t('Previous')}</span>
         </a>
       ) : (
-        <span class="pager-step is-off" aria-hidden="true"><IconChevronL size={18} /> <span>Previous</span></span>
+        <span class="pager-step is-off" aria-hidden="true"><IconChevronL size={18} /> <span>{t('Previous')}</span></span>
       )}
       <ol class="pager-nums">
         {pageList(page, pages).map((n) =>
@@ -79,18 +81,18 @@ export function Pagination({ page, pages, baseUrl }: { page: number; pages: numb
             <li class="pager-gap" aria-hidden="true">…</li>
           ) : (
             <li>
-              <a href={href(n)} aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n}`}>{n}</a>
+              <a href={href(n)} aria-current={n === page ? 'page' : undefined} aria-label={t('Page {n}', { n })}>{n}</a>
             </li>
           ),
         )}
       </ol>
-      <span class="pager-mobile">Page {page} of {pages}</span>
+      <span class="pager-mobile">{t('Page {page} of {pages}', { page, pages })}</span>
       {page < pages ? (
         <a class="pager-step" href={href(page + 1)} rel="next">
-          <span>Next</span> <IconChevronR size={18} />
+          <span>{t('Next')}</span> <IconChevronR size={18} />
         </a>
       ) : (
-        <span class="pager-step is-off" aria-hidden="true"><span>Next</span> <IconChevronR size={18} /></span>
+        <span class="pager-step is-off" aria-hidden="true"><span>{t('Next')}</span> <IconChevronR size={18} /></span>
       )}
     </nav>
   );

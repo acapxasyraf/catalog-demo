@@ -62,6 +62,9 @@ if (customDomain) {
   cfg.vars = { ...cfg.vars, PUBLIC_HOST: customDomain };
   cfg.workers_dev = true; // keep the workers.dev address working; the app redirects it to the domain
 }
+// Lets the Usage page read account-wide numbers once CF_ANALYTICS_TOKEN is saved as a secret.
+const accountId = pick('CF_ACCOUNT_ID') || pick('CLOUDFLARE_ACCOUNT_ID');
+if (accountId) cfg.vars = { ...cfg.vars, CF_ACCOUNT_ID: accountId };
 delete cfg.$schema;
 
 // Written next to wrangler.jsonc so relative paths (src/, public/, migrations/) still resolve.

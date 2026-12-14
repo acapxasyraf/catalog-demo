@@ -2,6 +2,25 @@
 
 Template releases. Stores see their version on the admin Account page.
 
+## 1.3.0
+
+- Bahasa Melayu: the whole site and admin area in English and Malay. Choose the store's main
+  language and the admin language separately. With the BM / EN switch (on by default) the other
+  language is at `/ms/…` (or `/en/…`), linked for search engines with `hreflang`. Optional
+  second-language store texts (tagline, headline, intro, about, starting message). “What you sell”
+  now has Malay words too; existing stores get the Malay words of their preset.
+- Enquiry inbox (Admin → Enquiries): every contact-button tap, with new/handled status, notes,
+  filters and CSV export. The menu shows how many are new. Database migration `0003` adds the
+  columns; taps older than a week start as handled.
+- Duplicate a listing: a hidden copy with the same details, options and photos. Photo files are
+  shared, and deleting either listing keeps files the other still uses.
+- Photo watermark (Store settings → Photos): store name, custom text or logo on new uploads.
+- Free-tier guard (Admin → Usage): Cloudflare free-allowance meters, warnings from 80 %, uploads
+  paused at 95 % of photo storage. A daily cron trigger runs the check. Optional account-wide
+  numbers with a read-only analytics token. Photos are now served from the edge cache, which cuts
+  R2 reads.
+- `npm run i18n:check` reports texts without a Malay translation.
+
 ## 1.2.0
 
 - “What you sell”: each store chooses what it calls its items (listings, products, cars,

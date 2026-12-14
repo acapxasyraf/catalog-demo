@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { isLang, splitLangPrefix, tr } from './lib/i18n';
+import { refreshUsage } from './lib/usage';
 import { getSettings } from './lib/settings';
 import type { AppEnv } from './lib/types';
 import { admin } from './routes/admin';
@@ -19,9 +21,29 @@ app.use('*', async (c, next) => {
   await next();
 });
 
-// Load store settings for pages. Image routes don't need them, so they skip the database read.
+// Load store settings for pages, with the page's language. Image routes skip the database read.
 app.use('*', async (c, next) => {
-  if (!c.req.path.startsWith('/media/') && !c.req.path.startsWith('/ph/')) c.set('settings', await getSettings(c.env.DB));
+  const path = c.req.path;
+  if (!path.startsWith('/media/') && !path.startsWith('/ph/')) {
+    const s = await getSettings(c.env.DB);
+    const asked = c.req.header(LANG_HEADER);
+    const sitePage = !path.startsWith('/admin') && !path.startsWith('/api');
+    // /ms/… for the main language, a switched-off second language, or a prefixed admin address: drop the prefix.
+    if (isLang(asked) && (asked === s.language || !s.languageSwitch || !sitePage) && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
+      const to = new URL(c.req.url);
+      return c.redirect(to.pathname + to.search, 301);
+    }
+    const lang = !sitePage ? s.adminLanguage : isLang(asked) ? asked : s.language;
+    const url = new URL(c.req.url);
+    s.ui = {
+      lang,
+      main: s.language,
+      base: sitePage && lang !== s.language ? `/${lang}` : '',
+      path: url.pathname + url.search,
+      other: s.languageSwitch ? (s.language === 'en' ? 'ms' : 'en') : null,
+    };
+    c.set('settings', s);
+  }
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -31,15 +53,39 @@ app.route('/api', api);
 app.route('/admin', admin);
 app.route('/', site);
 
-app.notFound(async (c) =>
-  c.html(
-    <MessagePage s={c.get('settings') ?? (await getSettings(c.env.DB))} code={404} title="Page not found" text="The link may be broken or the page may have moved." />,
-    404,
-  ),
-);
+app.notFound(async (c) => {
+  const s = c.get('settings') ?? (await getSettings(c.env.DB));
+  const t = tr(s);
+  return c.html(<MessagePage s={s} code={404} title={t('Page not found')} text={t('The link may be broken or the page may have moved.')} />, 404);
+});
 app.onError((err, c) => {
   console.error(err);
-  return c.text('Something went wrong on our side. Please try again in a moment.', 500);
+  const s = c.get('settings');
+  return c.text(s ? tr(s)('Something went wrong on our side. Please try again in a moment.') : 'Something went wrong on our side. Please try again in a moment.', 500);
 });
 
-export default app;
+const LANG_HEADER = 'x-catalog-lang';
+
+/** /ms/products is served by the /products route in Malay: the prefix becomes an internal header. */
+function withLanguage(req: Request): Request {
+  const url = new URL(req.url);
+  const split = splitLangPrefix(url.pathname);
+  if (!split && !req.headers.has(LANG_HEADER)) return req;
+  const headers = new Headers(req.headers);
+  headers.delete(LANG_HEADER); // only this Worker sets it
+  if (split) {
+    headers.set(LANG_HEADER, split[0]);
+    url.pathname = split[1];
+  }
+  return new Request(url, { method: req.method, headers, body: req.body, redirect: 'manual' });
+}
+
+export default {
+  fetch: (req: Request, env: AppEnv['Bindings'], ctx: ExecutionContext) => app.fetch(withLanguage(req), env, ctx),
+  // Daily free-tier check (see "triggers" in wrangler.jsonc).
+  scheduled: (_event: ScheduledController, env: AppEnv['Bindings'], ctx: ExecutionContext) => {
+    ctx.waitUntil(refreshUsage(env));
+  },
+};
+
+export { app };

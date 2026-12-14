@@ -1,6 +1,7 @@
 import { raw } from 'hono/html';
 import type { ProductImage, ProductRow, Settings, Variant } from '../../lib/types';
 import { contactLinks, formatPrice, mediaUrl, parseSpecs, shareImage } from '../../lib/util';
+import { href, tr } from '../../lib/i18n';
 import { availabilityLabel, words } from '../../lib/wording';
 import { IconPin, IconShare, contactIcon } from '../icons';
 import { Paragraphs, ProductCard } from './components';
@@ -19,6 +20,10 @@ type Props = { s: Settings; p: ProductRow; images: ProductImage[]; variants: Var
 
 export function ProductPage({ s, p, images, variants, selectedId, related, url }: Props) {
   const w = words(s);
+  const t = tr(s);
+  const h = (path: string) => href(s, path);
+  // `url` is the main-language address; links shared from this page use the page's own language.
+  const pageUrl = (() => { const x = new URL(url); x.pathname = h(x.pathname); return x.toString(); })();
   const imgs = images.length ? images : [{ id: 0, product_id: p.id, key: p.image_key ?? '', alt: '', sort: 0 }];
   const origin = new URL(url).origin;
   const selected = variants.find((v) => v.id === selectedId) ?? variants.find((v) => v.availability !== 'out_of_stock') ?? variants[0] ?? null;
@@ -28,7 +33,7 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
     const priceCents = v ? (v.price_cents ?? p.price_cents) : p.price_cents;
     const compareCents = v ? v.compare_cents : p.compare_cents;
     const title = v ? `${p.title} (${variantLabel(v)})` : p.title;
-    const link = v ? `${url}?v=${v.id}` : url;
+    const link = v ? `${pageUrl}?v=${v.id}` : pageUrl;
     const price = formatPrice(priceCents, s);
     const imageIndex = v?.image_id ? imgs.findIndex((i) => i.id === v.image_id) : -1;
     return {
@@ -75,13 +80,13 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
       </legend>
       <div class="opt-values">
         {values.map((value) => {
-          const t = selected && targetFor(variants, selected, which, value);
+          const target = selected && targetFor(variants, selected, which, value);
           const isCurrent = (which === 1 ? selected?.option1 : selected?.option2) === value;
-          const exact = t && (which === 1 ? t.option2 === selected?.option2 : t.option1 === selected?.option1);
+          const exact = target && (which === 1 ? target.option2 === selected?.option2 : target.option1 === selected?.option1);
           return (
             <a
-              class={`opt-btn${t?.availability === 'out_of_stock' ? ' is-out' : ''}${exact ? '' : ' is-other'}`}
-              href={t ? `?v=${t.id}` : undefined}
+              class={`opt-btn${target?.availability === 'out_of_stock' ? ' is-out' : ''}${exact ? '' : ' is-other'}`}
+              href={target ? `?v=${target.id}` : undefined}
               aria-current={isCurrent ? 'true' : undefined}
               data-opt={which}
               data-value={value}
@@ -98,29 +103,29 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
   return (
     <Layout s={s} nav="product" title={p.title} description={p.summary} image={shareImage(origin, s, imgs[0].key)} canonical={url} ogType="product" head={head}>
       <article class="product" data-product-id={p.id} data-variant-id={selected?.id ?? ''}>
-        <nav class="crumbs" aria-label="Breadcrumb">
-          <a href="/products">All {w.many}</a>
+        <nav class="crumbs" aria-label={t('Breadcrumb')}>
+          <a href={h('/products')}>{t('All {many}', w)}</a>
           {p.category_slug && (
             <>
               <span aria-hidden="true">/</span>
-              <a href={`/products?category=${p.category_slug}`}>{p.category_name}</a>
+              <a href={h(`/products?category=${p.category_slug}`)}>{p.category_name}</a>
             </>
           )}
         </nav>
 
         <div class="product-main">
           <div class="gallery" data-gallery data-start={current.image > 0 ? current.image : 0}>
-            <div class="gallery-track" tabindex={0} aria-label={`${w.One} photos`}>
+            <div class="gallery-track" tabindex={0} aria-label={t('{One} photos', w)}>
               {imgs.map((img, i) => (
                 <figure class="gallery-slide" style={i === 0 ? `view-transition-name:p-${p.id}` : undefined}>
-                  <img src={mediaUrl(img.key)} alt={img.alt || `${p.title}, photo ${i + 1}`} width={800} height={800} loading={i === 0 ? 'eager' : 'lazy'} />
+                  <img src={mediaUrl(img.key)} alt={img.alt || t('{title}, photo {n}', { title: p.title, n: i + 1 })} width={800} height={800} loading={i === 0 ? 'eager' : 'lazy'} />
                 </figure>
               ))}
             </div>
             {imgs.length > 1 && (
-              <div class="gallery-thumbs" aria-label="Choose photo">
+              <div class="gallery-thumbs" aria-label={t('Choose photo')}>
                 {imgs.map((img, i) => (
-                  <button type="button" aria-current={i === 0 ? 'true' : undefined} aria-label={`Show photo ${i + 1}`} data-index={i}>
+                  <button type="button" aria-current={i === 0 ? 'true' : undefined} aria-label={t('Show photo {n}', { n: i + 1 })} data-index={i}>
                     <img src={mediaUrl(img.key)} alt="" width={120} height={120} loading="lazy" />
                   </button>
                 ))}
@@ -152,42 +157,44 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
             )}
 
             <section class="ask" aria-labelledby="ask-h">
-              <h2 id="ask-h">Ask about this {w.one}</h2>
+              <h2 id="ask-h">{t('Ask about this {one}', w)}</h2>
               {links.length ? (
                 <>
                   <div class="ask-buttons">
                     {links.map((l) => (
                       <a class={`btn btn-contact c-${l.method}`} href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener" data-track={l.method}>
-                        {contactIcon(l.method)} <span>{l.method === 'call' ? `Call ${s.phone}` : l.method === 'sms' ? 'Send SMS' : l.method === 'email' ? 'Send email' : 'Chat on WhatsApp'}</span>
+                        {contactIcon(l.method)} <span>{l.method === 'call' ? t('Call {phone}', { phone: s.phone }) : l.method === 'sms' ? t('Send SMS') : l.method === 'email' ? t('Send email') : t('Chat on WhatsApp')}</span>
                       </a>
                     ))}
                   </div>
                   <p class="muted small">
-                    Your message will include a link to this {w.one}{selected ? ' and the option you picked' : ''}, so the seller knows what you are asking about.
+                    {selected
+                      ? t('Your message will include a link to this {one} and the option you picked, so the seller knows what you are asking about.', w)
+                      : t('Your message will include a link to this {one}, so the seller knows what you are asking about.', w)}
                   </p>
                 </>
               ) : (
-                <p class="muted">The seller has not added contact details yet.</p>
+                <p class="muted">{t('The seller has not added contact details yet.')}</p>
               )}
               <button type="button" class="btn btn-ghost share-btn" data-share data-title={p.title} data-url={current.url}>
-                <IconShare size={18} /> Share this {w.one}
+                <IconShare size={18} /> {t('Share this {one}', w)}
               </button>
             </section>
 
             <p class="muted small" data-v="sku-line" hidden={!current.sku}>
-              {w.One} code: <span data-v="sku">{current.sku}</span>
+              {t('{One} code:', w)} <span data-v="sku">{current.sku}</span>
             </p>
           </div>
         </div>
 
         <div class="product-more">
           <section class="product-desc">
-            <h2>Details</h2>
-            {p.description ? <Paragraphs text={p.description} /> : <p class="muted">No further details yet.</p>}
+            <h2>{t('Details')}</h2>
+            {p.description ? <Paragraphs text={p.description} /> : <p class="muted">{t('No further details yet.')}</p>}
           </section>
           {specs.length > 0 && (
             <section class="product-specs">
-              <h2>Specifications</h2>
+              <h2>{t('Specifications')}</h2>
               <dl>
                 {specs.map(([k, v]) => (
                   <div><dt>{k}</dt><dd>{v}</dd></div>
@@ -195,7 +202,7 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
               </dl>
             </section>
           )}
-          <aside class="seller-card" aria-label="Seller">
+          <aside class="seller-card" aria-label={t('Seller')}>
             <div class="seller-card-head">
               <Monogram s={s} size={48} />
               <div>
@@ -204,15 +211,15 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
               </div>
             </div>
             {s.address && <p class="seller-card-line"><IconPin size={18} /> {s.address}</p>}
-            <a class="link" href="/about">About the seller</a>
+            <a class="link" href={h('/about')}>{t('About the seller')}</a>
           </aside>
         </div>
 
         {related.length > 0 && (
           <section class="section related">
             <div class="section-head">
-              <h2>{p.category_name ? `More ${p.category_name.toLowerCase()}` : 'You may also like'}</h2>
-              {p.category_slug && <a class="link" href={`/products?category=${p.category_slug}`}>See all</a>}
+              <h2>{p.category_name ? t('More in {category}', { category: p.category_name }) : t('You may also like')}</h2>
+              {p.category_slug && <a class="link" href={h(`/products?category=${p.category_slug}`)}>{t('See all')}</a>}
             </div>
             <div class="rail">
               {related.map((r) => (
@@ -224,8 +231,8 @@ export function ProductPage({ s, p, images, variants, selectedId, related, url }
       </article>
 
       {links.length > 0 && (
-        <div class="contactbar" aria-label="Contact the seller">
-          <span class="contactbar-label">Ask the seller</span>
+        <div class="contactbar" aria-label={t('Contact the seller')}>
+          <span class="contactbar-label">{t('Ask the seller')}</span>
           <div class="contactbar-btns">
             {links.map((l) => (
               <a class={`btn btn-contact c-${l.method}`} href={l.href} target={l.method === 'whatsapp' ? '_blank' : undefined} rel="noopener" aria-label={l.label} data-track={l.method}>

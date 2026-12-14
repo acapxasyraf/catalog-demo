@@ -1,19 +1,23 @@
 import { Hono, type Context } from 'hono';
 import { createSession, currentUser, destroySession, hashPassword, requireAdmin, sameOrigin, verifyPassword } from '../lib/auth';
 import { COLUMNS, exportRow, parseCsv, planImport, toCsv, type PlannedRow } from '../lib/csv';
-import { enquiryStats, productEnquiryStats } from '../lib/enquiries';
-import { deleteImage, fetchImage, putImage, UserError } from '../lib/media';
+import { enquiryStats, exportInbox, listInbox, markAllDone, productEnquiryStats, unreadCount, updateEnquiry, type InboxFilters } from '../lib/enquiries';
+import { isLang, tr } from '../lib/i18n';
+import { isStale, refreshUsage, uploadsBlocked, type UsageSnapshot } from '../lib/usage';
+import { deleteImage, deleteUnusedImages, fetchImage, putImage, UserError } from '../lib/media';
 import {
   getProductById, listCategories, listProducts, matchingIds, productImages, productVariants,
 } from '../lib/products';
 import { parseSpecLines, upsertProduct, type ProductInput, type VariantInput } from '../lib/save';
 import { saveSettings } from '../lib/settings';
 import type { AppEnv, Category, Env, ProductImage, ProductRow, Settings, Variant } from '../lib/types';
-import { AVAILABILITY, clampInt, isHexColor, parseMoney, slugify } from '../lib/util';
-import { AVAILABILITY_KEYS, DEFAULT_WORDING, WORDING_PRESETS, matchingPreset, words } from '../lib/wording';
+import type { T } from '../lib/i18n';
+import { AVAILABILITY, clampInt, isHexColor, parseMoney, parseSpecs, slugify } from '../lib/util';
+import { AVAILABILITY_KEYS, DEFAULT_WORDING, DEFAULT_WORDING_MS, WORDING_PRESETS, matchingPreset, words } from '../lib/wording';
 import { AuthPage } from '../views/admin/layout';
 import { AccountPage, CategoriesPage, Dashboard, ProductForm, ProductsList, SettingsPage } from '../views/admin/pages';
 import { ImportPage, ImportPreview } from '../views/admin/import';
+import { InboxPage, UsagePage } from '../views/admin/inbox';
 
 export const admin = new Hono<AppEnv>();
 type C = Context<AppEnv>;
@@ -24,23 +28,31 @@ admin.use('*', async (c, next) => {
   c.header('Cache-Control', 'no-store');
 });
 
-const NOTICES: Record<string, string> = {
-  saved: 'Changes saved.',
-  settings: 'Settings saved. Your store now uses them.',
-  password: 'Password changed.',
-  cat_added: 'Category added.',
-  cat_saved: 'Category saved.',
-  cat_deleted: 'Category deleted.',
-  welcome: 'Your admin account is ready. Start with your store settings.',
-};
 function notice(c: C) {
   const n = c.req.query('n') ?? '';
-  const w = words(c.get('settings'));
-  if (n === 'bulk') return `Updated ${w.count(Number(c.req.query('count')) || 0)}.`;
-  if (n === 'created') return `${w.One} added.`;
-  if (n === 'deleted') return `${w.One} deleted.`;
-  if (n === 'bulk_deleted') return `Deleted ${w.count(Number(c.req.query('count')) || 0)}.`;
-  return NOTICES[n];
+  const s = c.get('settings');
+  const t = tr(s);
+  const w = words(s);
+  const count = Number(c.req.query('count')) || 0;
+  switch (n) {
+    case 'saved': return t('Changes saved.');
+    case 'settings': return t('Settings saved. Your store now uses them.');
+    case 'password': return t('Password changed.');
+    case 'cat_added': return t('Category added.');
+    case 'cat_saved': return t('Category saved.');
+    case 'cat_deleted': return t('Category deleted.');
+    case 'welcome': return t('Your admin account is ready. Start with your store settings.');
+    case 'bulk': return t('Updated {count}.', { count: w.count(count) });
+    case 'bulk_deleted': return t('Deleted {count}.', { count: w.count(count) });
+    case 'created': return t('{One} added.', w);
+    case 'deleted': return t('{One} deleted.', w);
+    case 'duplicated': return t('This is a copy, hidden from the store. Change what differs, then tick Show in store.');
+    case 'enq_saved': return t('Enquiry updated.');
+    case 'enq_done': return t('Marked {n} as handled.', { n: count });
+    case 'guard': return t('Guard setting saved.');
+    case 'checked': return t('Usage checked.');
+    default: return undefined;
+  }
 }
 const asArray = <T,>(v: T | T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
@@ -77,12 +89,12 @@ admin.post('/setup', async (c) => {
   if (mode === 'blocked') return c.html(<AuthPage s={s} mode="setup" setup={mode} />, 403);
   const body = await c.req.parseBody();
   if (mode === 'token' && !(await tokenMatches(String(body.token ?? ''), c.env.SETUP_TOKEN!))) {
-    return c.html(<AuthPage s={s} mode="setup" setup={mode} error="That setup token is not correct. Use the value you saved with wrangler secret put SETUP_TOKEN." />, 403);
+    return c.html(<AuthPage s={s} mode="setup" setup={mode} error={tr(s)("That setup token is not correct. Use the value you saved with wrangler secret put SETUP_TOKEN.")} />, 403);
   }
   const email = String(body.email ?? '').trim().toLowerCase();
   const password = String(body.password ?? '');
   if (!email.includes('@') || password.length < 8) {
-    return c.html(<AuthPage s={s} mode="setup" setup={mode} error="Enter a valid email and a password of at least 8 characters." />, 400);
+    return c.html(<AuthPage s={s} mode="setup" setup={mode} error={tr(s)("Enter a valid email and a password of at least 8 characters.")} />, 400);
   }
   const res = await c.env.DB.prepare('INSERT INTO admin_users (email, password_hash) VALUES (?, ?)').bind(email, await hashPassword(password)).run();
   await createSession(c, res.meta.last_row_id as number);
@@ -100,7 +112,7 @@ admin.post('/login', async (c) => {
   const user = await c.env.DB.prepare('SELECT id, password_hash FROM admin_users WHERE email = ?').bind(email).first<{ id: number; password_hash: string }>();
   const ok = user ? await verifyPassword(String(body.password ?? ''), user.password_hash) : false;
   if (!user || !ok) {
-    return c.html(<AuthPage s={c.get('settings')} mode="login" error="That email and password do not match. Check both and try again." next={String(body.next ?? '')} />, 401);
+    return c.html(<AuthPage s={c.get('settings')} mode="login" error={tr(c.get('settings'))("That email and password do not match. Check both and try again.")} next={String(body.next ?? '')} />, 401);
   }
   await c.env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Math.floor(Date.now() / 1000)).run();
   await createSession(c, user.id);
@@ -114,6 +126,30 @@ admin.post('/logout', async (c) => {
 
 // Everything below requires a session.
 admin.use('*', requireAdmin);
+
+// Every admin page shows the usage warning and the new-enquiry count: one batched read.
+admin.use('*', async (c, next) => {
+  const db = c.env.DB;
+  const [usageRow, unread] = await db.batch([
+    db.prepare("SELECT value FROM settings WHERE key = 'usage'"),
+    db.prepare("SELECT COUNT(*) AS n FROM enquiries WHERE status = 'new'"),
+  ]);
+  let usage: UsageSnapshot | null = null;
+  try { usage = usageRow.results[0] ? JSON.parse((usageRow.results[0] as { value: string }).value) : null; } catch { /* re-measured below */ }
+  c.get('settings').admin = { usage, unread: (unread.results[0] as { n: number }).n };
+  // The daily cron keeps this fresh; this covers stores deployed without it.
+  if (isStale(usage)) c.executionCtx.waitUntil(refreshUsage(c.env).catch((e) => console.error('usage check failed', e)));
+  await next();
+});
+
+/** Throws when the usage guard has paused uploads. */
+function assertUploadsAllowed(c: C) {
+  const s = c.get('settings');
+  if (uploadsBlocked(s.admin?.usage, s.usageGuard)) {
+    throw new UserError('New photos are paused: the photo storage is nearly at the free limit. See Usage for what to do.');
+  }
+}
+const hasFiles = (v: unknown) => asArray(v as File | File[] | undefined).some((f) => f instanceof File && f.size > 0);
 
 /* ------------------------------------------------------------------ */
 /* Overview                                                            */
@@ -186,10 +222,11 @@ admin.post('/products/bulk', async (c) => {
     const keys: string[] = [];
     for (const ch of chunks) {
       const { results } = await db.prepare(`SELECT key FROM product_images WHERE product_id IN (${marks(ch.length)})`).bind(...ch).all<{ key: string }>();
-      keys.push(...results.map((r) => r.key).filter((k) => !k.startsWith('ph:')));
+      keys.push(...results.map((r) => r.key));
     }
-    for (let i = 0; i < keys.length; i += 1000) await c.env.MEDIA.delete(keys.slice(i, i + 1000));
     await db.batch(chunks.map((ch) => db.prepare(`DELETE FROM products WHERE id IN (${marks(ch.length)})`).bind(...ch)));
+    // A duplicated listing shares its photos: only delete files nothing else uses.
+    await deleteUnusedImages(c.env, keys);
     back.set('n', 'bulk_deleted');
   } else {
     const stmts: D1PreparedStatement[] = [];
@@ -267,14 +304,14 @@ async function lookupExisting(db: D1Database, rows: string[][], header: string[]
   return { byId: new Map(found.map((p) => [String(p.id), p])), bySlug: new Map(found.map((p) => [p.slug.toLowerCase(), p])) };
 }
 
-async function planFor(db: D1Database, csv: string, from = 0, to = Infinity) {
+async function planFor(db: D1Database, t: T, csv: string, from = 0, to = Infinity) {
   const rows = parseCsv(csv);
-  if (rows.length - 1 > MAX_IMPORT_ROWS) return { fatal: `The file has ${rows.length - 1} rows. Import at most ${MAX_IMPORT_ROWS} at a time; split larger sheets into several files.`, plan: [] as PlannedRow[], total: 0 };
+  if (rows.length - 1 > MAX_IMPORT_ROWS) return { fatal: t('The file has {n} rows. Import at most {max} at a time; split larger sheets into several files.', { n: rows.length - 1, max: MAX_IMPORT_ROWS }), plan: [] as PlannedRow[], total: 0 };
   const header = (rows[0] ?? []).map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
   const body = rows.slice(1);
   const slice = body.slice(from, to);
   const [existing, categories] = await Promise.all([lookupExisting(db, slice, header), listCategories(db, false)]);
-  const res = planImport([rows[0] ?? [], ...slice], existing.byId, existing.bySlug, categories);
+  const res = planImport([rows[0] ?? [], ...slice], existing.byId, existing.bySlug, categories, t);
   res.plan.forEach((p) => (p.line += from));
   return { fatal: res.fatal, plan: res.plan, total: body.length };
 }
@@ -283,12 +320,13 @@ admin.get('/import', (c) => c.html(<ImportPage s={c.get('settings')} />));
 
 admin.post('/import', async (c) => {
   const s = c.get('settings');
+  const t = tr(s);
   const body = await c.req.parseBody();
   const file = body.file;
-  if (!(file instanceof File) || file.size === 0) return c.html(<ImportPage s={s} error="Choose a CSV file to import." />, 400);
-  if (file.size > 5 * 1024 * 1024) return c.html(<ImportPage s={s} error="The file is larger than 5 MB. Split it into smaller files." />, 400);
+  if (!(file instanceof File) || file.size === 0) return c.html(<ImportPage s={s} error={t('Choose a CSV file to import.')} />, 400);
+  if (file.size > 5 * 1024 * 1024) return c.html(<ImportPage s={s} error={t('The file is larger than 5 MB. Split it into smaller files.')} />, 400);
   const text = await file.text();
-  const { fatal, plan, total } = await planFor(c.env.DB, text);
+  const { fatal, plan, total } = await planFor(c.env.DB, t, text);
   if (fatal) return c.html(<ImportPage s={s} error={fatal} />, 400);
   const token = crypto.randomUUID();
   await c.env.MEDIA.put(`imports/${token}.csv`, text, { httpMetadata: { contentType: 'text/csv' } });
@@ -306,7 +344,7 @@ async function ensureCategory(db: D1Database, name: string, cache: Map<string, n
 }
 
 /** Applies a product's photo list from the sheet: keeps known photos, downloads new web addresses. */
-async function syncImages(env: Env, origin: string, productId: number, title: string, refs: string[], budget: { left: number }, warnings: string[]) {
+async function syncImages(env: Env, t: T, blocked: boolean, origin: string, productId: number, title: string, refs: string[], budget: { left: number }, warnings: string[]) {
   const db = env.DB;
   const current = await productImages(db, productId);
   budget.left--;
@@ -318,20 +356,20 @@ async function syncImages(env: Env, origin: string, productId: number, title: st
     const existing = current.find((i) => (key && i.key === key) || (!key && i.source_url === ref));
     if (existing) { next.push({ key: existing.key, source: existing.source_url ?? '', existing }); continue; }
     if (key) { next.push({ key, source: '' }); continue; }
-    if (!/^https?:\/\//i.test(ref)) { warnings.push(`“${title}”: “${ref}” is not a web address, skipped.`); continue; }
-    if (budget.left < 3) { warnings.push(`“${title}”: stopped downloading photos to stay within limits. Run the same file again to fetch the rest.`); break; }
+    if (!/^https?:\/\//i.test(ref)) { warnings.push(t('“{title}”: “{ref}” is not a web address, skipped.', { title, ref })); continue; }
+    if (budget.left < 3) { warnings.push(t('“{title}”: stopped downloading photos to stay within limits. Run the same file again to fetch the rest.', { title })); break; }
+    if (blocked) { warnings.push(t('“{title}”: photo skipped, because new photos are paused near the free storage limit.', { title })); break; }
     try {
       budget.left -= 2;
       next.push({ key: await fetchImage(env, ref, 'products'), source: ref });
     } catch (e) {
-      warnings.push(`“${title}”: ${e instanceof UserError ? e.message : 'photo download failed.'}`);
+      warnings.push(`“${title}”: ${e instanceof UserError ? e.say(t) : t('photo download failed.')}`);
     }
   }
   const keepIds = new Set(next.map((n) => n.existing?.id).filter(Boolean));
   const stmts: D1PreparedStatement[] = [];
   for (const img of current) {
     if (keepIds.has(img.id)) continue;
-    if (!next.some((n) => n.key === img.key)) await deleteImage(env, img.key);
     stmts.push(db.prepare('DELETE FROM product_images WHERE id = ?').bind(img.id));
   }
   next.forEach((n, i) => {
@@ -342,21 +380,25 @@ async function syncImages(env: Env, origin: string, productId: number, title: st
     );
   });
   if (stmts.length) { await db.batch(stmts); budget.left--; }
+  const dropped = current.filter((img) => !keepIds.has(img.id) && !next.some((n) => n.key === img.key)).map((img) => img.key);
+  if (dropped.length) { await deleteUnusedImages(env, dropped); budget.left -= 2; }
 }
 
 admin.post('/import/apply', async (c) => {
   const db = c.env.DB;
+  const s = c.get('settings');
+  const t = tr(s);
   const origin = new URL(c.req.url).origin;
   const body = (await c.req.json().catch(() => ({}))) as { token?: string; offset?: number };
   const token = String(body.token ?? '');
-  if (!/^[0-9a-f-]{36}$/.test(token)) return c.json({ error: 'This import has expired. Upload the file again.' }, 400);
+  if (!/^[0-9a-f-]{36}$/.test(token)) return c.json({ error: t('This import has expired. Upload the file again.') }, 400);
   const obj = await c.env.MEDIA.get(`imports/${token}.csv`);
-  if (!obj) return c.json({ error: 'This import has expired. Upload the file again.' }, 400);
+  if (!obj) return c.json({ error: t('This import has expired. Upload the file again.') }, 400);
   const csv = await obj.text();
   const offset = Math.max(0, Number(body.offset) || 0);
   const budget = { left: STEP_BUDGET - 4 };
   // Plan a generous slice; stop early when the call budget runs low.
-  const { plan, total } = await planFor(db, csv, offset, offset + 25);
+  const { plan, total } = await planFor(db, t, csv, offset, offset + 25);
   const out = { created: 0, updated: 0, failed: 0, errors: [] as { line: number; message: string }[], warnings: [] as string[] };
   const cats = new Map<string, number>();
   let processed = 0;
@@ -387,11 +429,11 @@ admin.post('/import/apply', async (c) => {
       }
       const id = await upsertProduct(db, input, row.targetId);
       budget.left -= 4;
-      if (row.images) await syncImages(c.env, origin, id, input.title, row.images, budget, out.warnings);
+      if (row.images) await syncImages(c.env, t, !!uploadsBlocked(s.admin?.usage, s.usageGuard), origin, id, input.title, row.images, budget, out.warnings);
       row.targetId ? out.updated++ : out.created++;
     } catch (e) {
       out.failed++;
-      out.errors.push({ line: row.line, message: e instanceof Error ? e.message : 'Could not save this row.' });
+      out.errors.push({ line: row.line, message: e instanceof UserError ? e.say(t) : e instanceof Error ? e.message : t('Could not save this row.') });
     }
   }
   const next = offset + processed;
@@ -405,7 +447,8 @@ admin.post('/import/apply', async (c) => {
 
 admin.get('/products/new', async (c) => {
   const categories = await listCategories(c.env.DB, false);
-  return c.html(<ProductForm s={c.get('settings')} p={null} images={[]} variants={[]} categories={categories} />);
+  const s = c.get('settings');
+  return c.html(<ProductForm s={s} p={null} images={[]} variants={[]} categories={categories} uploadsBlocked={!!uploadsBlocked(s.admin?.usage, s.usageGuard)} />);
 });
 
 function readVariants(body: Record<string, unknown>): VariantInput[] {
@@ -441,24 +484,27 @@ async function saveProduct(c: C, id: number | null) {
         images={images}
         variants={variants.map((v, i) => ({ ...v, id: v.id ?? 0, product_id: id ?? 0, compare_cents: null, image_id: v.image_id ?? null, sort: i }))}
         categories={categories}
+        uploadsBlocked={!!uploadsBlocked(c.get('settings').admin?.usage, c.get('settings').usageGuard)}
         error={msg}
       />,
       400,
     );
   };
-  if (!title) return fail(`Give the ${words(c.get('settings')).one} a name.`);
+  const t = tr(c.get('settings'));
+  if (!title) return fail(t('Give the {one} a name.', words(c.get('settings'))));
   const categoryId = Number(str('category_id')) || null;
 
   // Upload new photos first so a bad file doesn't leave a half-saved product.
   const newKeys: string[] = [];
   try {
+    if (hasFiles(body.images)) assertUploadsAllowed(c);
     for (const f of asArray(body.images as File | File[])) {
       const key = await putImage(env, f, 'products');
       if (key) newKeys.push(key);
     }
   } catch (e) {
     for (const k of newKeys) await deleteImage(env, k);
-    if (e instanceof UserError) return fail(e.message);
+    if (e instanceof UserError) return fail(e.say(t));
     throw e;
   }
 
@@ -487,9 +533,10 @@ async function saveProduct(c: C, id: number | null) {
   // Remove photos the admin ticked.
   const existing = await productImages(db, id);
   const remove = new Set(asArray(body.remove_image as string | string[]).map((v) => Number(v)));
-  for (const img of existing.filter((i) => remove.has(i.id))) {
-    await deleteImage(env, img.key);
-    await db.prepare('DELETE FROM product_images WHERE id = ?').bind(img.id).run();
+  const removed = existing.filter((i) => remove.has(i.id));
+  if (removed.length) {
+    await db.batch(removed.map((img) => db.prepare('DELETE FROM product_images WHERE id = ?').bind(img.id)));
+    await deleteUnusedImages(env, removed.map((img) => img.key));
   }
   if (newKeys.length) {
     await db.batch(newKeys.map((k, i) => db.prepare('INSERT INTO product_images (product_id, key, alt, sort) VALUES (?, ?, ?, ?)').bind(id, k, title, 1000 + i)));
@@ -515,7 +562,8 @@ admin.get('/products/:id{[0-9]+}', async (c) => {
     listCategories(c.env.DB, false),
     productEnquiryStats(c.env.DB, id),
   ]);
-  return c.html(<ProductForm s={c.get('settings')} p={p} images={images} variants={variants} categories={categories} enquiries={enquiries} notice={notice(c)} />);
+  const s = c.get('settings');
+  return c.html(<ProductForm s={s} p={p} images={images} variants={variants} categories={categories} enquiries={enquiries} uploadsBlocked={!!uploadsBlocked(s.admin?.usage, s.usageGuard)} notice={notice(c)} />);
 });
 admin.post('/products/:id{[0-9]+}', async (c) => {
   const id = Number(c.req.param('id'));
@@ -524,9 +572,58 @@ admin.post('/products/:id{[0-9]+}', async (c) => {
 });
 admin.post('/products/:id{[0-9]+}/delete', async (c) => {
   const id = Number(c.req.param('id'));
-  for (const img of await productImages(c.env.DB, id)) await deleteImage(c.env, img.key);
+  const keys = (await productImages(c.env.DB, id)).map((img) => img.key);
   await c.env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
+  await deleteUnusedImages(c.env, keys);
   return c.redirect('/admin/products?n=deleted');
+});
+
+/** Copies a listing into a hidden draft: same details, options and photos (the photo files are shared, not copied). */
+admin.post('/products/:id{[0-9]+}/duplicate', async (c) => {
+  const db = c.env.DB;
+  const id = Number(c.req.param('id'));
+  const p = await getProductById(db, id);
+  if (!p) return c.redirect('/admin/products');
+  const [images, variants] = await Promise.all([productImages(db, id), productVariants(db, id)]);
+  const t = tr(c.get('settings'));
+  const title = t('{title} (copy)', { title: p.title }).slice(0, 160);
+  const newId = await upsertProduct(
+    db,
+    {
+      title,
+      summary: p.summary,
+      description: p.description,
+      price_cents: p.price_cents,
+      compare_cents: p.compare_cents,
+      category_id: p.category_id,
+      sku: '',
+      availability: p.availability,
+      featured: false,
+      published: false,
+      specs: parseSpecs(p.specs),
+      option1_name: p.option1_name,
+      option2_name: p.option2_name,
+      variants: variants.map((v) => ({ option1: v.option1, option2: v.option2, price_cents: v.price_cents, compare_cents: v.compare_cents, sku: '', availability: v.availability })),
+    },
+    null,
+  );
+  if (images.length) {
+    await db.batch(images.map((img) => db.prepare('INSERT INTO product_images (product_id, key, alt, sort, source_url) VALUES (?, ?, ?, ?, ?)').bind(newId, img.key, title, img.sort, img.source_url ?? '')));
+    // Options pointing at a photo point at the copy's photo in the same position.
+    const linked = variants.filter((v) => v.image_id);
+    if (linked.length) {
+      const [newImages, newVariants] = await Promise.all([productImages(db, newId), productVariants(db, newId)]);
+      const pos = new Map(images.map((img, i) => [img.id, i]));
+      await db.batch(
+        linked.map((v) => {
+          const target = newVariants.find((nv) => nv.option1 === v.option1 && nv.option2 === v.option2);
+          const img = newImages[pos.get(v.image_id!) ?? -1];
+          return db.prepare('UPDATE product_variants SET image_id = ? WHERE id = ?').bind(img?.id ?? null, target?.id ?? -1);
+        }),
+      );
+    }
+  }
+  return c.redirect(`/admin/products/${newId}?n=duplicated`);
 });
 
 /* ------------------------------------------------------------------ */
@@ -578,14 +675,26 @@ admin.post('/categories/:id{[0-9]+}/delete', async (c) => {
 
 admin.get('/settings', (c) => c.html(<SettingsPage s={c.get('settings')} notice={notice(c)} />));
 /** Item words and availability labels. A newly picked preset wins (so it also works without JavaScript); otherwise the fields are used. */
-function wordingFrom(str: (k: string, max?: number) => string, prev: Settings): Pick<Settings, 'itemSingular' | 'itemPlural' | 'availabilityLabels'> {
+type WordingSettings = Pick<Settings, 'itemSingular' | 'itemPlural' | 'availabilityLabels' | 'itemSingularMs' | 'itemPluralMs' | 'availabilityLabelsMs'>;
+
+function wordingFrom(str: (k: string, max?: number) => string, prev: Settings): WordingSettings {
   const preset = WORDING_PRESETS.find((p) => p.id === str('wordingPreset'));
-  if (preset && preset.id !== matchingPreset(prev)) return { ...preset.wording, availabilityLabels: { ...preset.wording.availabilityLabels } };
+  if (preset && preset.id !== matchingPreset(prev)) {
+    return {
+      itemSingular: preset.wording.itemSingular, itemPlural: preset.wording.itemPlural, availabilityLabels: { ...preset.wording.availabilityLabels },
+      itemSingularMs: preset.ms.itemSingular, itemPluralMs: preset.ms.itemPlural, availabilityLabelsMs: { ...preset.ms.availabilityLabels },
+    };
+  }
   const word = (k: string, fallback: string) => str(k, 30).replace(/\s+/g, ' ').toLowerCase() || fallback;
+  const labels = (field: string, old: Settings['availabilityLabels'], dflt: Settings['availabilityLabels']) =>
+    Object.fromEntries(AVAILABILITY_KEYS.map((k) => [k, str(`${field}_${k}`, 40) || old[k] || dflt[k]])) as Settings['availabilityLabels'];
   return {
     itemSingular: word('itemSingular', prev.itemSingular || DEFAULT_WORDING.itemSingular),
     itemPlural: word('itemPlural', prev.itemPlural || DEFAULT_WORDING.itemPlural),
-    availabilityLabels: Object.fromEntries(AVAILABILITY_KEYS.map((k) => [k, str(`avail_${k}`, 40) || prev.availabilityLabels[k] || DEFAULT_WORDING.availabilityLabels[k]])) as Settings['availabilityLabels'],
+    availabilityLabels: labels('avail', prev.availabilityLabels, DEFAULT_WORDING.availabilityLabels),
+    itemSingularMs: word('itemSingularMs', prev.itemSingularMs || DEFAULT_WORDING_MS.itemSingular),
+    itemPluralMs: word('itemPluralMs', prev.itemPluralMs || DEFAULT_WORDING_MS.itemPlural),
+    availabilityLabelsMs: labels('availMs', prev.availabilityLabelsMs, DEFAULT_WORDING_MS.availabilityLabels),
   };
 }
 
@@ -621,12 +730,25 @@ admin.post('/settings', async (c) => {
     locale: str('locale', 10) || prev.locale,
     countryCode: /^\d{1,4}$/.test(str('countryCode')) ? str('countryCode') : prev.countryCode,
     ...wordingFrom(str, prev),
+    language: isLang(str('language')) ? (str('language') as Settings['language']) : prev.language,
+    adminLanguage: isLang(str('adminLanguage')) ? (str('adminLanguage') as Settings['adminLanguage']) : prev.adminLanguage,
+    languageSwitch: !!body.languageSwitch,
+    secondary: { tagline: str('sec_tagline', 120), heroTitle: str('sec_heroTitle', 100), heroText: str('sec_heroText', 300), about: str('sec_about', 8000), messageTemplate: str('sec_messageTemplate', 500) },
+    watermark: {
+      enabled: !!body.wm_enabled,
+      mode: str('wm_mode') === 'logo' ? 'logo' : 'text',
+      position: (['br', 'bl', 'tr', 'tl', 'c'] as const).find((p) => p === str('wm_position')) ?? prev.watermark.position,
+      text: str('wm_text', 60),
+    },
   };
+  // The page language follows the admin language just chosen.
+  next.ui = { ...prev.ui!, lang: next.adminLanguage };
   try {
     if (body.remove_logo) {
       await Promise.all([deleteImage(c.env, prev.logoKey), deleteImage(c.env, prev.icon192Key), deleteImage(c.env, prev.icon512Key)]);
       next.logoKey = next.icon192Key = next.icon512Key = '';
     }
+    if (hasFiles(body.logo)) assertUploadsAllowed(c);
     const logo = await putImage(c.env, body.logo, 'brand');
     if (logo) {
       await deleteImage(c.env, prev.logoKey);
@@ -641,7 +763,7 @@ admin.post('/settings', async (c) => {
       }
     }
   } catch (e) {
-    if (e instanceof UserError) return c.html(<SettingsPage s={next} error={e.message} />, 400);
+    if (e instanceof UserError) return c.html(<SettingsPage s={next} error={e.say(tr(next))} />, 400);
     throw e;
   }
   await saveSettings(c.env.DB, next);
@@ -655,10 +777,10 @@ admin.post('/account', async (c) => {
   const row = await c.env.DB.prepare('SELECT password_hash FROM admin_users WHERE id = ?').bind(user.id).first<{ password_hash: string }>();
   const s = c.get('settings');
   if (!row || !(await verifyPassword(String(body.current ?? ''), row.password_hash))) {
-    return c.html(<AccountPage s={s} email={user.email} error="Your current password is not correct." />, 400);
+    return c.html(<AccountPage s={s} email={user.email} error={tr(s)("Your current password is not correct.")} />, 400);
   }
   const pw = String(body.password ?? '');
-  if (pw.length < 8) return c.html(<AccountPage s={s} email={user.email} error="Choose a new password of at least 8 characters." />, 400);
+  if (pw.length < 8) return c.html(<AccountPage s={s} email={user.email} error={tr(s)("Choose a new password of at least 8 characters.")} />, 400);
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?').bind(await hashPassword(pw), user.id),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
@@ -667,3 +789,88 @@ admin.post('/account', async (c) => {
   return c.redirect('/admin/account?n=password');
 });
 
+
+/* ------------------------------------------------------------------ */
+/* Enquiry inbox                                                       */
+/* ------------------------------------------------------------------ */
+
+function inboxFilters(q: Record<string, string | undefined>): InboxFilters {
+  const status = q.status === 'new' || q.status === 'done' ? q.status : '';
+  const method = ['whatsapp', 'call', 'sms', 'email'].includes(q.method ?? '') ? q.method! : '';
+  const days = [0, 7, 30, 90].includes(Number(q.days)) && q.days !== undefined && q.days !== '' ? Number(q.days) : 30;
+  return { status, method, productId: Number(q.product) || null, days };
+}
+const safeBack = (v: unknown) => {
+  const b = String(v ?? '');
+  return b.startsWith('/admin/enquiries') && !b.startsWith('//') ? b : '/admin/enquiries';
+};
+const withNotice = (url: string, n: string, extra = '') => {
+  const [path, hash = ''] = url.split('#');
+  return `${path}${path.includes('?') ? '&' : '?'}n=${n}${extra}${hash ? `#${hash}` : ''}`;
+};
+
+admin.get('/enquiries', async (c) => {
+  const url = new URL(c.req.url);
+  const f = inboxFilters(c.req.query());
+  const page = clampInt(c.req.query('page'), 1, 10_000, 1);
+  const [result, product] = await Promise.all([
+    listInbox(c.env.DB, f, page),
+    f.productId ? getProductById(c.env.DB, f.productId) : Promise.resolve(null),
+  ]);
+  return c.html(<InboxPage s={c.get('settings')} url={url} filters={f} result={result} productTitle={product?.title} notice={notice(c)} />);
+});
+
+admin.get('/enquiries/export.csv', async (c) => {
+  const s = c.get('settings');
+  const t = tr(s);
+  const rows = await exportInbox(c.env.DB, inboxFilters(c.req.query()));
+  const origin = new URL(c.req.url).origin;
+  const csv = toCsv([
+    [t('Time (UTC)'), t('Method'), t('Title'), t('Option'), t('Link'), t('Visitor'), t('Language'), t('Status'), t('Note')],
+    ...rows.map((r) => [
+      r.created_at, r.method, r.title ?? '', [r.option1, r.option2].filter(Boolean).join(' / '), r.slug ? `${origin}/p/${r.slug}` : '',
+      r.visitor.slice(0, 4).toUpperCase(), r.lang, r.status === 'new' ? t('New') : t('Handled'), r.note,
+    ]),
+  ]);
+  return c.body(csv, 200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="enquiries-${new Date().toISOString().slice(0, 10)}.csv"`,
+  });
+});
+
+admin.post('/enquiries/done-all', async (c) => {
+  const body = await c.req.parseBody();
+  const f = inboxFilters({ method: String(body.method ?? ''), product: String(body.product ?? ''), days: String(body.days ?? '') });
+  const n = await markAllDone(c.env.DB, f);
+  return c.redirect(withNotice(safeBack(body.back), 'enq_done', `&count=${n}`));
+});
+
+admin.post('/enquiries/:id{[0-9]+}', async (c) => {
+  const body = await c.req.parseBody();
+  const status = body.status === 'new' || body.status === 'done' ? body.status : undefined;
+  const note = body.note !== undefined ? String(body.note).trim() : undefined;
+  await updateEnquiry(c.env.DB, Number(c.req.param('id')), { status, note });
+  return c.redirect(withNotice(safeBack(body.back), 'enq_saved'));
+});
+
+/* ------------------------------------------------------------------ */
+/* Free-tier usage                                                     */
+/* ------------------------------------------------------------------ */
+
+admin.get('/usage', (c) => {
+  const s = c.get('settings');
+  return c.html(<UsagePage s={s} usage={s.admin?.usage ?? null} hasToken={!!(c.env.CF_ANALYTICS_TOKEN && c.env.CF_ACCOUNT_ID)} hasAccountId={!!c.env.CF_ACCOUNT_ID} notice={notice(c)} />);
+});
+admin.post('/usage', async (c) => {
+  const body = await c.req.parseBody();
+  const s = c.get('settings');
+  await saveSettings(c.env.DB, { ...s, usageGuard: !!body.usageGuard });
+  return c.redirect('/admin/usage?n=guard');
+});
+admin.post('/usage/check', async (c) => {
+  const s = c.get('settings');
+  const last = s.admin?.usage?.checkedAt ? Date.parse(s.admin.usage.checkedAt) : 0;
+  // At most once a minute: each check lists the bucket.
+  if (Date.now() - last > 60_000) await refreshUsage(c.env);
+  return c.redirect('/admin/usage?n=checked');
+});

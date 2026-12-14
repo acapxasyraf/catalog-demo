@@ -487,3 +487,8 @@ img.fade.is-in { opacity: 1; }
   .filters > summary { width: 100%; justify-content: center; }
   .filters-body { position: static; width: 100%; margin-top: 8px; box-shadow: none; }
 }
+
+/* ---------- Language switch (BM / EN) ---------- */
+.lang-switch { flex: none; display: inline-grid; place-items: center; min-width: 40px; height: 34px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 17px; text-decoration: none; color: var(--ink); font-weight: 700; font-size: .8125rem; letter-spacing: .04em; }
+.lang-switch:hover { border-color: var(--ink); background: color-mix(in oklab, var(--ink) 4%, transparent); }
+@media (max-width: 760px) { .lang-switch { margin-left: auto; } .lang-switch + .install-btn { margin-left: 4px; } }

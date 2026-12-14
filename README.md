@@ -26,16 +26,20 @@ There is no separate frontend build. `wrangler deploy` ships everything.
 - Installable PWA: dynamic manifest using the store name, theme colour and logo, an install button, an iOS “Add to Home Screen” hint, and a service worker for offline use (visited pages and images keep working; other pages show an offline screen)
 - Sharing and search engines: link previews (Open Graph and Twitter tags with a PNG or JPEG image, never SVG), product structured data (price or price range), canonical links that keep the category and page, `noindex` on search and filter results, `/robots.txt`, and a sitemap index at `/sitemap.xml` with product sitemaps of 5,000 links each, including photos
 - Mobile-first: bottom tab bar, sticky contact bar on product pages, safe-area aware
+- English and Bahasa Melayu: every page in both languages, with a BM / EN switch. See *Languages* below
 - Transitions: product photos animate from the grid into the product page (View Transitions API), a hero entrance animation, image fade-in, press feedback. `prefers-reduced-motion` is respected
 
 **Admin (`/admin`)**
 - First visit creates the admin account, which needs the `SETUP_TOKEN` secret (see Deploy), so nobody else can claim a freshly deployed store; then email and password login (PBKDF2 password hashing, server-side sessions, same-origin checks on every form)
 - Overview: enquiries over the last 30 days (daily chart, split by WhatsApp, call, SMS and email, compared with the 30 days before) and the most-asked-about products; a “needs attention” list (out of stock, hidden, no photo, missing store details); recently updated products
-- Products: search, filter by status and category, sort (including by enquiries), paginated list; add, edit and delete; multiple photos (resized in the browser to 1600 px JPEG before upload, so they work in WhatsApp previews), choose the main photo, specifications, featured and hidden flags, stock status, "was" price; options with a generator that creates every combination (for example 3 sizes × 2 colours)
+- Enquiry inbox: every contact-button tap with the listing, option, method, time and a same-day visitor code; filter by new or handled, method and period; mark handled (one or all), keep a note on each, export to CSV
+- Products: search, filter by status and category, sort (including by enquiries), paginated list; add, edit, duplicate (a hidden copy with the same details, options and photos) and delete; multiple photos (resized in the browser to 1600 px JPEG before upload, so they work in WhatsApp previews), choose the main photo, specifications, featured and hidden flags, stock status, "was" price; options with a generator that creates every combination (for example 3 sizes × 2 colours)
 - Bulk edits: tick products (or every product matching the current filter) to show, hide, feature, change stock, move category or delete
 - CSV export and import: download all products, edit them in Excel or Google Sheets, and upload again. The import shows a preview (new, updated, rows with problems) before saving anything, then saves in small steps with a progress bar. See *CSV format* below
 - Categories: add, rename, reorder, delete
-- Store settings: what the store sells (the word for its items and its availability labels), logo upload (also generates the app icons), theme colour (presets or any colour, with live preview), store name and tagline, home headline, about text, owner, address, hours, map link, currency and number format, WhatsApp, phone and email, which contact methods to show, the message template, and social links
+- Photo watermark (optional): the store name, your own text or the logo, stamped in a corner or the centre of every photo uploaded from then on
+- Usage: Cloudflare free-allowance meters and a guard. See *Free-tier guard* below
+- Store settings: languages, what the store sells (the word for its items and its availability labels, in English and Malay), logo upload (also generates the app icons), theme colour (presets or any colour, with live preview), store name and tagline, home headline, about text, owner, address, hours, map link, currency and number format, WhatsApp, phone and email, which contact methods to show, the message template, and social links
 - Account: change password, log out
 
 ## Run locally
@@ -96,6 +100,49 @@ Web addresses stay the same whatever the words (`/products`, `/p/<slug>`), so li
 after a change. Stores saved with template 1.1 or older keep “products” until the owner picks
 something else. CSV imports accept the state names (`in_stock`…) or any preset's label.
 
+## Languages
+
+The site and the admin area work in **English** and **Bahasa Melayu**. In **Store settings → Language**:
+
+- **Main language of the store**: pages open in it at their plain address (`/products`). Write your
+  titles and descriptions in this language; they are shown as written in both languages.
+- **BM / EN switch** (on by default): the other language lives under `/ms/…` (or `/en/…` when Malay
+  is the main language), with a switch in the header. Pages tell search engines about each other
+  (`hreflang`), and each language is its own canonical address. Turn it off and `/ms/…` redirects
+  to the plain address.
+- **Store texts in the other language** (optional): tagline, home headline and intro, about text and
+  the WhatsApp/SMS/email starting message. Empty fields show the main-language text.
+- **Admin area language**, chosen separately.
+- **What you sell** has English and Malay words side by side (“car” / “kereta”, “Sold” / “Telah dijual”).
+
+Translations live in `src/lib/i18n-ms.json`, keyed by the English text. `npm run i18n:check` lists
+any text in the code that has no Malay version yet (and fails, so it can run in CI).
+
+## Free-tier guard
+
+Everything runs on Cloudflare's free allowance. **Usage** in the admin shows how close the store is:
+
+| Meter | Free allowance | Past it |
+|---|---|---|
+| Photo storage (R2) | 10 GB | billed, US$0.015 per GB a month |
+| Uploads and listings (R2 Class A) | 1 million a month | billed |
+| Photo reads (R2 Class B) | 10 million a month | billed |
+| Database storage (D1) | 500 MB per database, 5 GB per account | writes fail |
+| Database rows read / written (D1) | 5 million / 100,000 a day | queries fail until 00:00 UTC |
+| Page requests (Workers) | 100,000 a day | requests fail until 00:00 UTC |
+
+- Checked once a day (a cron trigger in `wrangler.jsonc`), whenever an admin page finds the last
+  check older than a day, and with **Check now**.
+- From **80 %** every admin page shows a warning; from **95 %** of photo storage or uploads the
+  guard pauses new photo uploads (form, CSV import downloads and logo), so nothing is billed. The
+  store itself keeps working. The guard can be switched off on the same page.
+- Photos are served through Cloudflare's edge cache, so repeat views do not count as R2 reads.
+- **Several stores on one account share the allowance.** Without a token the page counts only this
+  store's bucket and database. To see the whole account, create an API token with *Account
+  Analytics: Read* and save it with `npx wrangler secret put CF_ANALYTICS_TOKEN`; deploy with
+  `CLOUDFLARE_ACCOUNT_ID` set (or `CF_ACCOUNT_ID` in `store.config.json`). The token can only read
+  usage numbers.
+
 ## Currency and phone numbers
 
 New stores use Malaysian ringgit (MYR, shown as `RM 1,234.50`) and the Malaysian number format.
@@ -123,6 +170,7 @@ Files can have up to 2,000 rows (5 MB). Cells starting with `=`, `+`, `-` or `@`
 ## Limits worth knowing
 
 - The Workers Free plan allows 50 database or storage calls per request. CSV imports and bulk edits are split into steps that stay under that, and enquiry counting uses 3 to 4 calls per tap.
+- The photo watermark is drawn in the browser while the photo is resized. JPEG, PNG and WebP uploads get it; GIF and AVIF uploads, photos downloaded by a CSV import, and photos uploaded before it was switched on do not.
 - Password hashing uses PBKDF2 with 100,000 iterations. That has not been measured on a deployed Worker. The Free plan's 10 ms CPU limit per request may be too tight for a login; if logins fail with a CPU-limit error, use the Paid plan or lower the iteration count in `src/lib/auth.ts`.
 
 ## Project layout
@@ -135,6 +183,9 @@ src/views/site/          public pages (layout, home, listing, product, about)
 src/views/admin/         admin pages
 public/                  styles.css, admin.css, app.js, admin.js, sw.js, fonts, icons
 migrations/              D1 schema
+src/lib/i18n.ts          languages: t('…') translation, /ms/… addresses; i18n-ms.json holds the Malay texts
+src/lib/usage.ts         free-tier meters (R2 bucket list, D1 size, optional account-wide GraphQL)
+scripts/i18n-check.mjs   lists texts missing from a translation
 scripts/seed.mjs         demo data generator
 scripts/deploy.mjs       deploy with the store's own names and ids (migrations first)
 scripts/template-sync.sh merge template updates into a branch

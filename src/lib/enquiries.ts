@@ -25,7 +25,7 @@ async function salt(db: D1Database) {
 export async function recordEnquiry(
   db: D1Database,
   req: { ip: string; ua: string },
-  body: { product_id?: unknown; variant_id?: unknown; method?: unknown },
+  body: { product_id?: unknown; variant_id?: unknown; method?: unknown; lang?: unknown },
 ): Promise<'recorded' | 'ignored'> {
   const method = String(body.method ?? '') as ContactMethod;
   if (!CONTACT_METHODS.includes(method) || BOT.test(req.ua)) return 'ignored';
@@ -47,8 +47,8 @@ export async function recordEnquiry(
     .first<{ dup: number; today: number }>();
   if (recent && (recent.dup > 0 || recent.today >= MAX_PER_VISITOR_PER_DAY)) return 'ignored';
   await db
-    .prepare('INSERT INTO enquiries (product_id, variant_id, method, visitor) VALUES (?, ?, ?, ?)')
-    .bind(productId, variantId, method, visitor)
+    .prepare('INSERT INTO enquiries (product_id, variant_id, method, visitor, lang) VALUES (?, ?, ?, ?, ?)')
+    .bind(productId, variantId, method, visitor, body.lang === 'ms' || body.lang === 'en' ? body.lang : '')
     .run();
   return 'recorded';
 }
@@ -113,4 +113,75 @@ export async function productEnquiryStats(db: D1Database, productId: number, day
     total += r.n;
   }
   return { total, byMethod };
+}
+
+/* ------------------------------------------------------------------ */
+/* Inbox                                                               */
+/* ------------------------------------------------------------------ */
+
+export type InboxFilters = { status: '' | 'new' | 'done'; method: string; productId: number | null; days: number };
+
+export type InboxRow = {
+  id: number;
+  created_at: string;
+  method: string;
+  visitor: string;
+  status: 'new' | 'done';
+  note: string;
+  lang: string;
+  product_id: number | null;
+  title: string | null;
+  slug: string | null;
+  image_key: string | null;
+  option1: string | null;
+  option2: string | null;
+};
+
+function inboxWhere(f: InboxFilters): [string, unknown[]] {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (f.status) { where.push('e.status = ?'); args.push(f.status); }
+  if (f.method) { where.push('e.method = ?'); args.push(f.method); }
+  if (f.productId) { where.push('e.product_id = ?'); args.push(f.productId); }
+  if (f.days > 0) { where.push("e.created_at >= datetime('now', ?)"); args.push(`-${f.days} days`); }
+  return [where.length ? `WHERE ${where.join(' AND ')}` : '', args];
+}
+
+const INBOX_SELECT = `SELECT e.id, e.created_at, e.method, e.visitor, e.status, e.note, e.lang, e.product_id,
+  p.title, p.slug, v.option1, v.option2,
+  (SELECT key FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort, i.id LIMIT 1) AS image_key
+  FROM enquiries e LEFT JOIN products p ON p.id = e.product_id LEFT JOIN product_variants v ON v.id = e.variant_id`;
+
+export async function listInbox(db: D1Database, f: InboxFilters, page: number, pageSize = 50) {
+  const [where, args] = inboxWhere(f);
+  const [count, rows] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS n FROM enquiries e ${where}`).bind(...args),
+    db.prepare(`${INBOX_SELECT} ${where} ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?`).bind(...args, pageSize, (page - 1) * pageSize),
+  ]);
+  const total = (count.results[0] as { n: number }).n;
+  return { items: rows.results as InboxRow[], total, page, pages: Math.max(1, Math.ceil(total / pageSize)) };
+}
+
+/** Every row matching the filters, newest first, for the CSV export (capped at 20,000). */
+export async function exportInbox(db: D1Database, f: InboxFilters) {
+  const [where, args] = inboxWhere(f);
+  const { results } = await db.prepare(`${INBOX_SELECT} ${where} ORDER BY e.created_at DESC, e.id DESC LIMIT 20000`).bind(...args).all<InboxRow>();
+  return results;
+}
+
+export async function unreadCount(db: D1Database) {
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM enquiries WHERE status = 'new'").first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+export async function updateEnquiry(db: D1Database, id: number, patch: { status?: 'new' | 'done'; note?: string }) {
+  if (patch.status) await db.prepare('UPDATE enquiries SET status = ? WHERE id = ?').bind(patch.status, id).run();
+  if (patch.note !== undefined) await db.prepare('UPDATE enquiries SET note = ? WHERE id = ?').bind(patch.note.slice(0, 500), id).run();
+}
+
+/** Marks every enquiry matching the filters as handled. */
+export async function markAllDone(db: D1Database, f: InboxFilters) {
+  const [where, args] = inboxWhere({ ...f, status: 'new' });
+  const res = await db.prepare(`UPDATE enquiries SET status = 'done' WHERE id IN (SELECT e.id FROM enquiries e ${where})`).bind(...args).run();
+  return res.meta.changes ?? 0;
 }
