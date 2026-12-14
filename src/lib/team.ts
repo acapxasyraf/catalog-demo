@@ -128,6 +128,8 @@ export function salesAllowed(method: string, path: string, perms: Perms): boolea
   const get = method === 'GET' || method === 'HEAD';
   if (get && (p === '/admin' || p === '/admin/stock' || /^\/admin\/stock\/\d+$/.test(p) || p === '/admin/account' || p === '/admin/guide')) return true;
   if (!get && (p === '/admin/logout' || p === '/admin/account' || /^\/admin\/guide\/(progress|done|restart|exit)$/.test(p))) return true;
+  // Reviews (1.9): ask a buyer for a review (the route checks the feature and which leads they may use).
+  if (!get && p === '/admin/reviews/link') return true;
   if (perms.leads !== 'none') {
     if (get && p === '/admin/enquiries') return true;
     if (!get && /^\/admin\/enquiries\/\d+$/.test(p)) return true;

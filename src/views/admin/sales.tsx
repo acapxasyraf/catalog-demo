@@ -8,6 +8,7 @@ import { availabilityLabels, words, type Availability } from '../../lib/wording'
 import { IconSearch, IconWhatsapp } from '../icons';
 import { Pagination, cardFacts } from '../site/components';
 import { AdminLayout } from './layout';
+import { AskReview } from './reviews';
 
 /** A salesperson's own link to a page of the store: buyers who open it reach them. */
 export const repUrl = (origin: string, m: Pick<Member, 'code'>, path = '/') =>
@@ -53,6 +54,7 @@ export function StockRow({ s, origin, m, p }: { s: Settings; origin: string; m: 
       </a>
       <span class="stock-actions">
         {p.published ? <ShareButtons s={s} url={url} text={`${p.title}${price ? ` — ${price}` : ''}`} label={p.title} /> : null}
+        <AskReview s={s} product={p.id} back="/admin/stock" />
         {m.perms.edit && <a class="btn btn-sm btn-ghost" href={`/admin/products/${p.id}`}>{t('Edit')}</a>}
       </span>
     </li>

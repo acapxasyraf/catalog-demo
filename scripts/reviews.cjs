@@ -81,6 +81,65 @@ sections.switch = async (browser) => {
   await ctx.close();
 };
 
+sections.links = async (browser) => {
+  log('# Review links');
+  const octx = await browser.newContext();
+  const o = await signIn(octx, OWNER);
+  state.octx = octx;
+  state.owner = o;
+  // Ali, a salesperson (Sales team was switched on at the end of the previous section).
+  await o.goto(BASE + '/admin/team');
+  await o.fill('#add input[name=name]', ALI.name);
+  await o.fill('#add input[name=email]', ALI.email);
+  await o.fill('#add input[name=whatsapp]', ALI.whatsapp);
+  await Promise.all([o.waitForLoadState('networkidle'), o.click('#add button[type=submit]')]);
+  const reset = await o.inputValue('[data-new-link] input');
+  const actx = await browser.newContext();
+  const a = await actx.newPage();
+  await a.goto(reset);
+  await a.fill('input[name=password]', ALI.password);
+  await Promise.all([a.waitForLoadState('networkidle'), a.click('form button[type=submit]')]);
+  await post(a, '/admin/guide/done', {});
+  state.ali = a;
+  state.aliId = rows("SELECT id FROM team_members WHERE email = 'ali@example.com' OR name = 'Ali Rahman'")[0].id;
+
+  // Owner asks from the first enquiry that has a listing.
+  await o.goto(BASE + '/admin/enquiries?status=all');
+  const row = o.locator('.inbox-row', { has: o.locator('.inbox-product') }).first();
+  const enquiryId = Number((await row.getAttribute('id')).slice(1));
+  await Promise.all([o.waitForLoadState('networkidle'), row.locator('[data-ask-review]').click()]);
+  const link1 = await o.inputValue('[data-review-link] input');
+  ok(/\/r\/[A-Za-z0-9_-]{40,}$/.test(link1), 'Owner gets a one-time review link');
+  const wa = await o.getAttribute('[data-wa-send]', 'href');
+  ok(wa.startsWith('https://wa.me/?text=') && decodeURIComponent(wa).includes(link1), 'Send on WhatsApp carries the link');
+  ok(rows('SELECT COUNT(*) AS n FROM review_links')[0].n === 1, 'Only the hash is stored, one link');
+  ok(!sql('SELECT id FROM review_links').includes(link1.split('/r/')[1]), 'The token itself is not in the database');
+  // Asking again for the same enquiry cancels the first link.
+  await o.goto(BASE + '/admin/enquiries?status=all');
+  await Promise.all([o.waitForLoadState('networkidle'), o.locator(`#e${enquiryId} [data-ask-review]`).click()]);
+  state.link = await o.inputValue('[data-review-link] input');
+  state.link1 = link1;
+  state.enquiryId = enquiryId;
+  ok(rows(`SELECT COUNT(*) AS n FROM review_links WHERE enquiry_id = ${enquiryId} AND cancelled_at IS NOT NULL`)[0].n === 1, 'Asking again cancels the earlier link');
+  ok(rows("SELECT COUNT(*) AS n FROM activity WHERE action = 'review_link'")[0].n === 2, 'Each link is in the activity log');
+
+  // Ali asks from his stock; a forged member id is ignored.
+  await a.goto(BASE + '/admin/stock');
+  ok(await a.isVisible('[data-ask-review]'), 'Salesperson sees Ask for a review on stock');
+  const pid = Number(await a.locator('.stock-row form.ask-review input[name=product]').first().getAttribute('value'));
+  state.productId = pid;
+  const r = await post(a, '/admin/reviews/link', { product: String(pid), member: '999' });
+  ok(r.status() === 200, 'Salesperson can make a link');
+  ok(rows('SELECT team_member_id AS m FROM review_links ORDER BY created_at DESC, rowid DESC LIMIT 1')[0].m === state.aliId, 'The link is credited to Ali whatever the form says');
+  state.aliLink = (await r.text()).match(/value="([^"]*\/r\/[^"]+)"/)[1];
+  // An enquiry that is not his (leads: own) is refused.
+  const other = await post(a, '/admin/reviews/link', { enquiry: String(enquiryId) });
+  ok(other.status() === 404, 'Salesperson cannot ask a buyer of someone else’s lead');
+  // Owner-only parts stay closed to Ali.
+  await a.goto(BASE + '/admin/reviews');
+  ok(new URL(a.url()).pathname === '/admin', 'Salesperson has no Reviews page');
+};
+
 (async () => {
   const browser = await chromium.launch();
   const only = process.argv.slice(2);
