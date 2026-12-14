@@ -57,8 +57,9 @@ The user chose 1 with 2 as an option.
 
 - `FEATURES` gains `{ key: 'reviews', label: 'Reviews', since: '1.9.0', hasMax: false }` with help
   text. No limit field.
-- The store's status gains `reviews: { total, shown, average, waiting }` (waiting = new reviews the
-  owner has not opened). The panel shows "N reviews · M shown · average 4.6 · K new".
+- The store's status gains `reviews: { total, shown, average, waiting }` (average over all received
+  reviews; waiting = reviews with status `waiting`). The panel shows "N reviews · M shown · average
+  4.6 · K waiting".
 - Activity labels: `review_received`, `review_shown`, `review_hidden`, `review_replied`,
   `review_deleted`, `review_link`, `reviews_settings`.
 
@@ -126,7 +127,7 @@ average over **all** received reviews, next to the shown one.
 
 ### Owner: Reviews page (`/admin/reviews`)
 
-- Menu item **Reviews** (owner only) with a count of new reviews, like the inbox's unread count.
+- Menu item **Reviews** (owner only) with a count of unseen reviews (no `seen_at`), like the inbox's unread count.
 - Top: the settings table above, and the overall average and counts.
 - Filters: New, Shown, Hidden, Links not used yet.
 - Each review: stars, name, comment, private note (highlighted as private), listing, salesperson,
