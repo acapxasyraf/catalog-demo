@@ -4,9 +4,9 @@
 #   variables: WORKER_NAME, D1_DATABASE_NAME, D1_DATABASE_ID, R2_BUCKET, and optionally CUSTOM_DOMAIN
 # Skipped in the template repository itself, where those variables are not set.
 name: Deploy
+# The hub hosts this store now (roll-outs, demo first), so this only runs when started by hand:
+# two deployers must never race on the store the roll-out checks first.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 concurrency: deploy
 jobs:
